@@ -6,19 +6,19 @@ on:
 
 jobs:
   build:
-    # Ключевое изменение: используем Intel-раннер macOS 15
     runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@v4
 
       - name: Select Xcode
         run: |
-          # На macos-15-intel доступен Xcode 16.4 (по умолчанию)
           sudo xcode-select -s /Applications/Xcode_16.4.app
           xcodebuild -version
 
       - name: Generate Xcode project
-        run: brew install xcodegen && xcodegen generate
+        run: |
+          brew install xcodegen
+          xcodegen generate
 
       - name: Build Archive (No Sign)
         run: |
