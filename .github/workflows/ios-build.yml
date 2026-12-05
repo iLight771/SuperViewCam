@@ -1,4 +1,4 @@
-name: Build iOS App
+name: Build iOS IPA
 on:
   push:
     branches: [ main ]
@@ -32,13 +32,18 @@ jobs:
             CODE_SIGNING_ALLOWED=NO \
             clean archive
 
-      - name: Zip Archive
+      - name: Package to IPA
         run: |
           cd build
-          zip -r SuperViewCam.xcarchive.zip SuperViewCam.xcarchive
-
-      - name: Upload Archive
+          # Создаем папку Payload (обязательное условие для .ipa)
+          mkdir Payload
+          # Копируем приложение внутрь
+          cp -r SuperViewCam.xcarchive/Products/Applications/SuperViewCam.app Payload/
+          # Пакуем в zip и переименовываем в ipa
+          zip -r SuperViewCam.ipa Payload
+          
+      - name: Upload IPA
         uses: actions/upload-artifact@v4
         with:
-          name: SuperViewCam-Archive
-          path: build/SuperViewCam.xcarchive.zip
+          name: SuperViewCam-IPA
+          path: build/SuperViewCam.ipa
