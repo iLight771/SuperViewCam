@@ -1,0 +1,15 @@
+name: SuperViewCam
+options:
+  bundleIdPrefix: com.вашеимя
+  deploymentTarget:
+    iOS: "16.0"
+targets:
+  SuperViewCam:
+    type: application
+    platform: iOS
+    sources: [Sources]
+    settings:
+      base:
+        INFOPLIST_FILE: Sources/Info.plist
+        PRODUCT_BUNDLE_IDENTIFIER: com.вашеимя.SuperViewCam
+        GENERATE_INFOPLIST_FILE: NO
