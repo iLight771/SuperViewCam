@@ -1,15 +1,19 @@
 name: SuperViewCam
 options:
-  bundleIdPrefix: com.вашеимя
+  bundleIdPrefix: com.ilight
   deploymentTarget:
     iOS: "16.0"
 targets:
   SuperViewCam:
     type: application
     platform: iOS
-    sources: [Sources]
+    sources: 
+      - path: Sources
     settings:
       base:
         INFOPLIST_FILE: Sources/Info.plist
         PRODUCT_BUNDLE_IDENTIFIER: com.вашеимя.SuperViewCam
         GENERATE_INFOPLIST_FILE: NO
+        SWIFT_VERSION: 5.0
+        MTL_ENABLE_DEBUG_INFO: INCLUDE_SOURCE
+        MTL_FAST_MATH: YES
