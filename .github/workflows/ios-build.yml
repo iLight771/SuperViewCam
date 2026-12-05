@@ -1,4 +1,4 @@
-name: Build iOS IPA
+name: Build iOS App
 on:
   push:
     branches: [ main ]
@@ -32,15 +32,13 @@ jobs:
             CODE_SIGNING_ALLOWED=NO \
             clean archive
 
-      - name: Export IPA
+      - name: Zip Archive
         run: |
-          xcodebuild -exportArchive \
-            -archivePath $PWD/build/SuperViewCam.xcarchive \
-            -exportPath $PWD/build/ \
-            -exportOptionsPlist ExportOptions.plist
+          cd build
+          zip -r SuperViewCam.xcarchive.zip SuperViewCam.xcarchive
 
-      - name: Upload IPA
+      - name: Upload Archive
         uses: actions/upload-artifact@v4
         with:
-          name: SuperViewCam-ipa
-          path: build/*.ipa
+          name: SuperViewCam-Archive
+          path: build/SuperViewCam.xcarchive.zip
