@@ -40,10 +40,13 @@ final class MetalRenderer: NSObject, MTKViewDelegate {
         let width = CVPixelBufferGetWidth(pixelBuffer)
         let height = CVPixelBufferGetHeight(pixelBuffer)
         var cvTexture: CVMetalTexture?
+        
+        // ИСПРАВЛЕНИЕ: Явно указываем формат bgra8Unorm для чтения
         CVMetalTextureCacheCreateTextureFromImage(
             kCFAllocatorDefault, cache, pixelBuffer, nil,
             .bgra8Unorm, width, height, 0, &cvTexture
         )
+        
         if let cvTex = cvTexture {
             inputTexture = CVMetalTextureGetTexture(cvTex)
         }
