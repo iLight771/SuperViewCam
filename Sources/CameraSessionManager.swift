@@ -35,22 +35,13 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
         
         if session.canAddOutput(movieOutput) { session.addOutput(movieOutput) }
 
-        // ВКЛЮЧАЕМ АВТОМАТИЧЕСКИЙ ПОВОРОТ
+        // Включаем автоматический поворот для видео
         if let connection = output.connection(with: .video) {
-            if #available(iOS 17.0, *) {
-                // Для новых iOS
-                if connection.isVideoRotationAngleSupported(0) {
-                    connection.videoRotationAngle = 0 // Сбрасываем в дефолт, система сама повернет
-                }
-            } else {
-                // Для iPhone 8 (iOS 16)
-                if connection.isVideoOrientationSupported {
-                    connection.videoOrientation = .portrait // Начальная ориентация
-                }
+            if connection.isVideoOrientationSupported {
+                connection.videoOrientation = .portrait 
             }
         }
         
-        // Слушаем поворот устройства, чтобы менять videoOrientation
         NotificationCenter.default.addObserver(self, selector: #selector(orientationChanged), name: UIDevice.orientationDidChangeNotification, object: nil)
         UIDevice.current.beginGeneratingDeviceOrientationNotifications()
 
@@ -107,33 +98,47 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
         } catch { print("Ошибка фокуса: \(error)") }
     }
 
+    // --- ИСПРАВЛЕННОЕ СОХРАНЕНИЕ ФОТО ---
     func takePhoto(from pixelBuffer: CVPixelBuffer) {
         let ciImage = CIImage(cvPixelBuffer: pixelBuffer)
         let width = ciImage.extent.width
         let height = ciImage.extent.height
         
+        // 1. Применяем эффект линзы
         let filter = CIFilter(name: "CIBumpDistortion")!
         filter.setValue(ciImage, forKey: kCIInputImageKey)
         filter.setValue(CIVector(x: width/2, y: height/2), forKey: kCIInputCenterKey)
         filter.setValue(min(width, height) * 0.6, forKey: kCIInputRadiusKey)
-        filter.setValue(0.35, forKey: kCIInputScaleKey)
+        filter.setValue(0.4, forKey: kCIInputScaleKey)
         
         guard var outputImage = filter.outputImage else { return }
         
-        let cropRect = CGRect(x: width * 0.075, y: height * 0.075, width: width * 0.85, height: height * 0.85)
+        // 2. Обрезаем (зум 0.8), чтобы убрать черные края (так же как в шейдере)
+        let cropRect = CGRect(x: width * 0.1, y: height * 0.1, width: width * 0.8, height: height * 0.8)
         outputImage = outputImage.cropped(to: cropRect)
         outputImage = outputImage.transformed(by: CGAffineTransform(translationX: -cropRect.origin.x, y: -cropRect.origin.y))
         
+        // 3. Рендерим в UIImage
         guard let cgImage = ciContext.createCGImage(outputImage, from: outputImage.extent) else { return }
         
-        // Ориентация для фото
+        // 4. Поворачиваем фото в зависимости от того, как держим телефон
         let deviceOrientation = UIDevice.current.orientation
-        var orientation: UIImage.Orientation = .up
-        if deviceOrientation == .landscapeLeft { orientation = .left }
-        else if deviceOrientation == .landscapeRight { orientation = .right }
+        var finalImage: UIImage
         
-        let finalImage = UIImage(cgImage: cgImage, scale: 1.0, orientation: orientation)
+        // Внимание: iOS камера всегда отдает горизонтальный буфер (landscapeRight).
+        // Нам нужно компенсировать это, чтобы фото сохранилось ровно.
+        if deviceOrientation == .portrait {
+            finalImage = UIImage(cgImage: cgImage, scale: 1.0, orientation: .right)
+        } else if deviceOrientation == .landscapeLeft {
+            finalImage = UIImage(cgImage: cgImage, scale: 1.0, orientation: .up)
+        } else if deviceOrientation == .landscapeRight {
+            finalImage = UIImage(cgImage: cgImage, scale: 1.0, orientation: .down)
+        } else {
+            finalImage = UIImage(cgImage: cgImage, scale: 1.0, orientation: .right) // По умолчанию как портрет
+        }
+        
         UIImageWriteToSavedPhotosAlbum(finalImage, nil, nil, nil)
+        print("Фото сохранено с эффектом")
     }
 
     func startRecording() {
