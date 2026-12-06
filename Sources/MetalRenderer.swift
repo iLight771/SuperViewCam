@@ -8,12 +8,12 @@ final class MetalRenderer: NSObject, MTKViewDelegate {
     private var pipelineState: MTLRenderPipelineState?
     private var textureCache: CVMetalTextureCache?
     private var inputTexture: MTLTexture?
+    
+    var currentPixelBuffer: CVPixelBuffer?
 
     init(metalView: MTKView) {
         guard let device = MTLCreateSystemDefaultDevice(),
-              let queue = device.makeCommandQueue() else {
-            fatalError("Metal недоступен")
-        }
+              let queue = device.makeCommandQueue() else { fatalError("Metal недоступен") }
         self.device = device
         self.commandQueue = queue
         super.init()
@@ -36,20 +36,19 @@ final class MetalRenderer: NSObject, MTKViewDelegate {
     func update(with sampleBuffer: CMSampleBuffer) {
         guard let pixelBuffer = CMSampleBufferGetImageBuffer(sampleBuffer),
               let cache = textureCache else { return }
+        
+        currentPixelBuffer = pixelBuffer // Сохраняем для фото
 
         let width = CVPixelBufferGetWidth(pixelBuffer)
         let height = CVPixelBufferGetHeight(pixelBuffer)
         var cvTexture: CVMetalTexture?
         
-        // ИСПРАВЛЕНИЕ: Явно указываем формат bgra8Unorm для чтения
         CVMetalTextureCacheCreateTextureFromImage(
             kCFAllocatorDefault, cache, pixelBuffer, nil,
             .bgra8Unorm, width, height, 0, &cvTexture
         )
         
-        if let cvTex = cvTexture {
-            inputTexture = CVMetalTextureGetTexture(cvTex)
-        }
+        if let cvTex = cvTexture { inputTexture = CVMetalTextureGetTexture(cvTex) }
     }
 
     func draw(in view: MTKView) {
@@ -57,8 +56,7 @@ final class MetalRenderer: NSObject, MTKViewDelegate {
               let pipeline = pipelineState,
               let input = inputTexture,
               let buffer = commandQueue.makeCommandBuffer(),
-              let encoder = buffer.makeRenderCommandEncoder(
-                descriptor: view.currentRenderPassDescriptor!) else { return }
+              let encoder = buffer.makeRenderCommandEncoder(descriptor: view.currentRenderPassDescriptor!) else { return }
 
         encoder.setRenderPipelineState(pipeline)
         encoder.setFragmentTexture(input, index: 0)
