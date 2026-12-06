@@ -22,22 +22,22 @@ fragment float4 fragment_main(VertexOut in [[stage_in]],
     // 1. Центрируем
     float2 p = in.uv - 0.5;
     
-    // 2. Убираем растяжение! Делаем пиксели квадратными.
-    // Если экран вытянутый, мы берем центральную часть кадра, чтобы пропорции объектов не ломались.
-    p.x *= 1.0; // Больше не умножаем на aspect, чтобы не было сплющивания
+    // 2. Убираем растяжение (пиксели квадратные)
+    p.x *= 1.0;
     p.y *= 1.0;
 
     // 3. Радиальная дисторсия (эффект линзы GoPro)
     float r2 = dot(p, p);
-    float distortion = 1.0 + 0.5 * r2; // 0.5 - сила эффекта
+    float distortion = 1.0 + 0.5 * r2;
     p *= distortion;
 
-    // 4. Легкий зум, чтобы убрать черные края
+    // 4. Легкий зум
     p *= 0.75;
 
     // 5. Возвращаем обратно
     float2 srcUV = p + 0.5;
 
-    constexpr sampler s(address::clamp_to_edge, filter: linear);
+    // ИСПРАВЛЕНО: двойное двоеточие для фильтра
+    constexpr sampler s(address::clamp_to_edge, filter::linear);
     return src.sample(s, srcUV);
 }
