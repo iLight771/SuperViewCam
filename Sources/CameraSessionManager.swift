@@ -51,7 +51,6 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
             }
         }
         
-        // Автофокус при запуске
         do {
             try device.lockForConfiguration()
             if device.isFocusModeSupported(.continuousAutoFocus) {
@@ -73,7 +72,7 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
         session.beginConfiguration()
         
         if isVideo {
-            // Включаем 4K 60fps для записи
+            // Для записи ставим 4K (или максимально доступное)
             if session.canSetSessionPreset(.hd4K3840x2160) {
                 session.sessionPreset = .hd4K3840x2160
             } else {
@@ -206,7 +205,7 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
         movieOutput.stopRecording()
     }
     
-    // --- ПОСТ-ОБРАБОТКА ВИДЕО С ЭФФЕКТОМ ---
+    // --- БЕЗОПАСНАЯ ПОСТ-ОБРАБОТКА ВИДЕО ---
     func fileOutput(_ output: AVCaptureFileOutput, didFinishRecordingTo outputFileURL: URL, from connections: [AVCaptureConnection], error: Error?) {
         guard error == nil else {
             print("Ошибка записи: \(String(describing: error))")
@@ -214,10 +213,11 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
         }
         
         print("Запись завершена. Начинаем наложение эффекта...")
+        
+        // Создаем папку для временного обработанного видео
         let processedURL = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("processed.mp4")
         try? FileManager.default.removeItem(at: processedURL)
         
-        // Запускаем обработку в фоне
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             self?.applyEffectToVideo(inputURL: outputFileURL, outputURL: processedURL) { success in
                 if success {
@@ -227,8 +227,6 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
                         if saved { print("Видео с эффектом сохранено!") }
                         else { print("Ошибка галереи: \(String(describing: error))") }
                     }
-                } else {
-                    print("Ошибка обработки видео")
                 }
             }
         }
@@ -243,6 +241,10 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
             return
         }
         
+        // УМЕНЬШАЕМ РАЗРЕШЕНИЕ ДО 1080p ДЛЯ СТАБИЛЬНОСТИ
+        let targetWidth: CGFloat = 1080
+        let targetHeight: CGFloat = 1920
+        
         let readerSettings: [String: Any] = [
             kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA
         ]
@@ -254,21 +256,27 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
             return
         }
         
-        // Сохраняем оригинальную ориентацию и размер
-        let videoSize = videoTrack.naturalSize
-        let transform = videoTrack.preferredTransform
-        
         let writerSettings: [String: Any] = [
             AVVideoCodecKey: AVVideoCodecType.h264,
-            AVVideoWidthKey: videoSize.width,
-            AVVideoHeightKey: videoSize.height
+            AVVideoWidthKey: targetWidth,
+            AVVideoHeightKey: targetHeight
         ]
         let writerInput = AVAssetWriterInput(mediaType: .video, outputSettings: writerSettings)
         writerInput.expectsMediaDataInRealTime = false
-        writerInput.transform = transform
+        
+        // ИСПОЛЬЗУЕМ АДАПТЕР ДЛЯ БЕЗОПАСНОЙ РАБОТЫ С ПАМЯТЬЮ
+        let adaptor = AVAssetWriterInputPixelBufferAdaptor(
+            assetWriterInput: writerInput,
+            sourcePixelBufferAttributes: [
+                kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
+                kCVPixelBufferWidthKey as String: targetWidth,
+                kCVPixelBufferHeightKey as String: targetHeight
+            ]
+        )
+        
         writer.add(writerInput)
         
-        // Добавляем аудио, если есть
+        // Аудио
         var audioReaderOutput: AVAssetReaderTrackOutput?
         var audioWriterInput: AVAssetWriterInput?
         
@@ -308,11 +316,16 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
                 }
                 
                 if let imageBuffer = CMSampleBufferGetImageBuffer(sampleBuffer) {
-                    let ciImage = CIImage(cvPixelBuffer: imageBuffer)
+                    var ciImage = CIImage(cvPixelBuffer: imageBuffer)
+                    
+                    // Масштабируем под 1080p
+                    let scale = targetWidth / ciImage.extent.width
+                    ciImage = ciImage.transformed(by: CGAffineTransform(scaleX: scale, y: scale))
+                    
                     let width = ciImage.extent.width
                     let height = ciImage.extent.height
                     
-                    // Применяем тот же эффект линзы
+                    // Применяем эффект
                     let filter = CIFilter(name: "CIBumpDistortion")!
                     filter.setValue(ciImage, forKey: kCIInputImageKey)
                     filter.setValue(CIVector(x: width/2, y: height/2), forKey: kCIInputCenterKey)
@@ -320,34 +333,24 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
                     filter.setValue(0.4, forKey: kCIInputScaleKey)
                     
                     if let outputImage = filter.outputImage {
-                        // Отрендерить в новый буфер
-                        var newPixelBuffer: CVPixelBuffer?
-                        CVPixelBufferCreate(kCFAllocatorDefault, Int(width), Int(height), kCVPixelFormatType_32BGRA, nil, &newPixelBuffer)
-                        
-                        if let buffer = newPixelBuffer {
-                            self.ciContext.render(outputImage, to: buffer)
+                        // Берем буфер из адаптера (он сам управляет памятью)
+                        if let pixelBufferPool = adaptor.pixelBufferPool {
+                            var pixelBuffer: CVPixelBuffer?
+                            CVPixelBufferPoolCreatePixelBuffer(kCFAllocatorDefault, pixelBufferPool, &pixelBuffer)
                             
-                            // Конвертируем буфер обратно в CMSampleBuffer
-                            var newSampleBuffer: CMSampleBuffer?
-                            var timingInfo = CMSampleTimingInfo()
-                            CMSampleBufferGetSampleTimingInfo(sampleBuffer, at: 0, timingInfoOut: &timingInfo)
-                            
-                            var formatDescription: CMFormatDescription?
-                            CMVideoFormatDescriptionCreateForImageBuffer(allocator: kCFAllocatorDefault, imageBuffer: buffer, formatDescriptionOut: &formatDescription)
-                            
-                            if let format = formatDescription {
-                                CMSampleBufferCreateReadyWithImageBuffer(allocator: kCFAllocatorDefault, imageBuffer: buffer, formatDescription: format, sampleTiming: &timingInfo, sampleBufferOut: &newSampleBuffer)
+                            if let buffer = pixelBuffer {
+                                self.ciContext.render(outputImage, to: buffer)
                                 
-                                if let newBuffer = newSampleBuffer {
-                                    writerInput.append(newBuffer)
-                                }
+                                // Получаем время текущего кадра
+                                let time = CMSampleBufferGetPresentationTimeStamp(sampleBuffer)
+                                adaptor.append(buffer, withPresentationTime: time)
                             }
                         }
                     }
                 }
             }
             
-            // Аудио (просто пропускаем)
+            // Аудио
             if let aInput = audioWriterInput, let aOutput = audioReaderOutput {
                 while aInput.isReadyForMoreMediaData {
                     if let sample = aOutput.copyNextSampleBuffer() {
