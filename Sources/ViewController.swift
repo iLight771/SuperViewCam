@@ -11,7 +11,6 @@ class ViewController: UIViewController {
     private var modeControl: UISegmentedControl!
     private var innerCircle: UIView!
     
-    // Новые элементы
     private var zoomSlider: UISlider!
     private var zoomLabel: UILabel!
     private var aiSwitch: UISwitch!
@@ -47,14 +46,12 @@ class ViewController: UIViewController {
     }
     
     private func setupUI() {
-        // Переключатель ФОТО/ВИДЕО
         modeControl = UISegmentedControl(items: ["ФОТО", "ВИДЕО"])
         modeControl.selectedSegmentIndex = 0
         modeControl.translatesAutoresizingMaskIntoConstraints = false
         modeControl.addTarget(self, action: #selector(modeChanged), for: .valueChanged)
         view.addSubview(modeControl)
         
-        // Кнопка записи
         recordButton = UIButton(type: .custom)
         recordButton.translatesAutoresizingMaskIntoConstraints = false
         recordButton.layer.cornerRadius = 35
@@ -79,7 +76,6 @@ class ViewController: UIViewController {
         recordButton.addTarget(self, action: #selector(recordButtonTapped), for: .touchUpInside)
         view.addSubview(recordButton)
         
-        // Слайдер зума
         zoomSlider = UISlider()
         zoomSlider.minimumValue = 1.0
         zoomSlider.maximumValue = 15.0
@@ -95,7 +91,6 @@ class ViewController: UIViewController {
         zoomLabel.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(zoomLabel)
         
-        // Переключатель ИИ
         aiSwitch = UISwitch()
         aiSwitch.isOn = false
         aiSwitch.translatesAutoresizingMaskIntoConstraints = false
@@ -175,9 +170,13 @@ class ViewController: UIViewController {
 
     @objc private func recordButtonTapped() {
         if !isVideoMode {
-            if let buffer = renderer.currentPixelBuffer {
-                camera.takePhoto(from: buffer)
+            // Берем снимок прямо с экрана (с эффектом)
+            if let image = renderer.captureCurrentFrame() {
+                // Сохраняем в галерею
+                UIImageWriteToSavedPhotosAlbum(image, nil, nil, nil)
+                print("Фото (скриншот) сохранено")
             }
+            
             UIView.animate(withDuration: 0.1, animations: {
                 self.recordButton.transform = CGAffineTransform(scaleX: 0.8, y: 0.8)
             }) { _ in
