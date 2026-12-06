@@ -19,23 +19,24 @@ fragment float4 fragment_main(VertexOut in [[stage_in]],
                               texture2d<float> src [[texture(0)]],
                               constant float &aspect [[buffer(0)]]) {
     
-    // 1. Центрируем
+    // Центрируем координаты
     float2 p = in.uv - 0.5;
     
-    // 2. ЭФФЕКТ SUPERVIEW (как у GoPro)
-    // Растягиваем края сильнее, чем центр. 
-    // 1.3 и 1.1 - это коэффициенты агрессивности.
-    p.x *= 1.0 + 1.3 * abs(p.x);
-    p.y *= 1.0 + 1.1 * abs(p.y);
+    // Корректируем пропорции, чтобы искажение было равномерным
+    p.x *= aspect;
     
-    // 3. Заполняем экран (зум)
-    p *= 0.65;
-
-    // 4. Возвращаем в UV координаты
+    // Радиальная дисторсия (эффект объектива GoPro)
+    float r2 = dot(p, p);
+    float distortion = 1.0 + 0.35 * r2; // 0.35 - сила эффекта
+    p *= distortion;
+    
+    // Легкий зум, чтобы не было черных полей по краям
+    p *= 0.85;
+    
+    // Возвращаем обратно
+    p.x /= aspect;
     float2 srcUV = p + 0.5;
 
     constexpr sampler s(address::clamp_to_edge, filter::linear);
-    
-    // Просто возвращаем пиксель (без черных полос, так как зум 0.65 обрезает всё лишнее)
     return src.sample(s, srcUV);
 }
