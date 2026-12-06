@@ -47,5 +47,9 @@
     <string>Для съёмки с эффектом SuperView</string>
     <key>NSMicrophoneUsageDescription</key>
     <string>Для записи видео со звуком</string>
+    <key>NSPhotoLibraryAddUsageDescription</key>
+    <string>Сохранение фото и видео с эффектом SuperView</string>
+    <key>NSPhotoLibraryUsageDescription</key>
+    <string>Доступ к галерее для сохранения файлов</string>
 </dict>
 </plist>
