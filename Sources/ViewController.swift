@@ -14,14 +14,6 @@ class ViewController: UIViewController {
     private var isRecording = false
     private var isVideoMode = false
 
-    // Принудительно поворачиваем экран в горизонталь
-    override var supportedInterfaceOrientations: UIInterfaceOrientationMask {
-        return .landscapeRight
-    }
-    override var shouldAutorotate: Bool {
-        return false
-    }
-
     override func viewDidLoad() {
         super.viewDidLoad()
         setupMetalView()
