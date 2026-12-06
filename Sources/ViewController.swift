@@ -22,8 +22,8 @@ class ViewController: UIViewController {
         renderer = MetalRenderer(metalView: metalView)
         camera = CameraSessionManager()
         
-        camera.onSampleBuffer = { [weak self] buffer in
-            self?.renderer.update(with: buffer)
+        camera.onSampleBuffer = { [weak self] buffer, orientation in
+            self?.renderer.update(with: buffer, orientation: orientation)
         }
         
         camera.configure()
