@@ -8,7 +8,7 @@ import Photos
 final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, AVCaptureFileOutputRecordingDelegate {
     let session = AVCaptureSession()
     private let output = AVCaptureVideoDataOutput()
-    private let movieOutput = AVCaptureMovieFileOutput() // Стандартный и надежный вывод видео
+    private let movieOutput = AVCaptureMovieFileOutput()
     private let queue = DispatchQueue(label: "camera.queue")
     
     var onSampleBuffer: ((CMSampleBuffer) -> Void)?
@@ -35,14 +35,8 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
         
         if session.canAddOutput(movieOutput) { session.addOutput(movieOutput) }
 
-        if let conn = output.connection(with: .video) {
-            if #available(iOS 17.0, *) {
-                if conn.isVideoRotationAngleSupported(90) { conn.videoRotationAngle = 90 }
-            } else {
-                if conn.isVideoOrientationSupported { conn.videoOrientation = .portrait }
-            }
-        }
-
+        // Убрали принудительный поворот. Теперь система сама повернет картинку под landscape.
+        
         session.commitConfiguration()
     }
 
@@ -76,7 +70,6 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
         } catch { print("Ошибка фокуса: \(error)") }
     }
 
-    // --- ФОТО С ЭФФЕКТОМ ---
     func takePhoto(from pixelBuffer: CVPixelBuffer) {
         let ciImage = CIImage(cvPixelBuffer: pixelBuffer)
         
@@ -84,16 +77,15 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
         filter?.setValue(ciImage, forKey: kCIInputImageKey)
         filter?.setValue(CIVector(x: ciImage.extent.midX, y: ciImage.extent.midY), forKey: kCIInputCenterKey)
         filter?.setValue(min(ciImage.extent.width, ciImage.extent.height) * 0.8, forKey: kCIInputRadiusKey)
-        filter?.setValue(0.45, forKey: kCIInputScaleKey)
+        filter?.setValue(0.75, forKey: kCIInputScaleKey) // Сила искажения как в шейдере
         
         guard let outputImage = filter?.outputImage,
               let cgImage = ciContext.createCGImage(outputImage, from: outputImage.extent) else { return }
         
-        let finalImage = UIImage(cgImage: cgImage, scale: 1.0, orientation: .right)
+        let finalImage = UIImage(cgImage: cgImage)
         UIImageWriteToSavedPhotosAlbum(finalImage, nil, nil, nil)
     }
 
-    // --- ВИДЕО С ЭФФЕКТОМ (Но без шейдера, так как используем стандартный метод) ---
     func startRecording() {
         let tempURL = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("output.mp4")
         try? FileManager.default.removeItem(at: tempURL)
@@ -104,7 +96,6 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
         movieOutput.stopRecording()
     }
     
-    // Сохранение видео в галерею
     func fileOutput(_ output: AVCaptureFileOutput, didFinishRecordingTo outputFileURL: URL, from connections: [AVCaptureConnection], error: Error?) {
         guard error == nil else { return }
         PHPhotoLibrary.shared().performChanges({
