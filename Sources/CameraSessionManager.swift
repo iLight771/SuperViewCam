@@ -35,14 +35,6 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
         
         if session.canAddOutput(movieOutput) { session.addOutput(movieOutput) }
 
-        // Даем системе понять, что мы хотим автоматический поворот
-        if let conn = output.connection(with: .video) {
-            if conn.isVideoOrientationSupported {
-                conn.videoOrientation = .portrait // по умолчанию
-                // Система сама перевернет картинку при повороте устройства через AVFoundation
-            }
-        }
-
         session.commitConfiguration()
     }
 
@@ -76,20 +68,34 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
         } catch { print("Ошибка фокуса: \(error)") }
     }
 
+    // --- ИСПРАВЛЕННОЕ СОХРАНЕНИЕ ФОТО ---
     func takePhoto(from pixelBuffer: CVPixelBuffer) {
         let ciImage = CIImage(cvPixelBuffer: pixelBuffer)
+        let width = ciImage.extent.width
+        let height = ciImage.extent.height
         
-        let filter = CIFilter(name: "CIBumpDistortion")
-        filter?.setValue(ciImage, forKey: kCIInputImageKey)
-        filter?.setValue(CIVector(x: ciImage.extent.midX, y: ciImage.extent.midY), forKey: kCIInputCenterKey)
-        filter?.setValue(min(ciImage.extent.width, ciImage.extent.height) * 0.8, forKey: kCIInputRadiusKey)
-        filter?.setValue(0.75, forKey: kCIInputScaleKey)
+        // 1. Применяем эффект (Bump Distortion)
+        let filter = CIFilter(name: "CIBumpDistortion")!
+        filter.setValue(ciImage, forKey: kCIInputImageKey)
+        filter.setValue(CIVector(x: width/2, y: height/2), forKey: kCIInputCenterKey)
+        filter.setValue(min(width, height) * 0.5, forKey: kCIInputRadiusKey)
+        filter.setValue(0.45, forKey: kCIInputScaleKey)
         
-        guard let outputImage = filter?.outputImage,
-              let cgImage = ciContext.createCGImage(outputImage, from: outputImage.extent) else { return }
+        guard var outputImage = filter.outputImage else { return }
+        
+        // 2. Обрезаем и масштабируем (зумируем на 35%, чтобы убрать черные края)
+        let cropRect = CGRect(x: width * 0.175, y: height * 0.175, width: width * 0.65, height: height * 0.65)
+        outputImage = outputImage.cropped(to: cropRect)
+        
+        // 3. Переносим начало координат в 0,0 (важно для сохранения)
+        outputImage = outputImage.transformed(by: CGAffineTransform(translationX: -cropRect.origin.x, y: -cropRect.origin.y))
+        
+        // 4. Рендерим в UIImage
+        guard let cgImage = ciContext.createCGImage(outputImage, from: outputImage.extent) else { return }
         
         let finalImage = UIImage(cgImage: cgImage)
         UIImageWriteToSavedPhotosAlbum(finalImage, nil, nil, nil)
+        print("Фото сохранено с SuperView")
     }
 
     func startRecording() {
