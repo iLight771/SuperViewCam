@@ -16,8 +16,14 @@ class ViewController: UIViewController {
     private var aiSwitch: UISwitch!
     private var aiLabel: UILabel!
     
+    // Элементы фокуса и яркости
+    private var focusSquare: UIView!
+    private var exposureSlider: UISlider!
+    private var currentFocusPoint: CGPoint = .zero
+    
     private var isRecording = false
     private var isVideoMode = false
+    private var hideFocusTimer: Timer?
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -104,6 +110,22 @@ class ViewController: UIViewController {
         aiLabel.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(aiLabel)
         
+        // Элементы фокуса
+        focusSquare = UIView()
+        focusSquare.layer.borderColor = UIColor.yellow.cgColor
+        focusSquare.layer.borderWidth = 2
+        focusSquare.isHidden = true
+        view.addSubview(focusSquare)
+        
+        exposureSlider = UISlider()
+        exposureSlider.minimumValue = -2.0
+        exposureSlider.maximumValue = 2.0
+        exposureSlider.value = 0.0
+        exposureSlider.isHidden = true
+        exposureSlider.transform = CGAffineTransform(rotationAngle: -CGFloat.pi / 2) // Делаем вертикальным
+        exposureSlider.addTarget(self, action: #selector(exposureChanged), for: .valueChanged)
+        view.addSubview(exposureSlider)
+        
         NSLayoutConstraint.activate([
             modeControl.centerXAnchor.constraint(equalTo: view.centerXAnchor),
             modeControl.bottomAnchor.constraint(equalTo: recordButton.topAnchor, constant: -20),
@@ -130,7 +152,7 @@ class ViewController: UIViewController {
 
     @objc private func modeChanged() {
         isVideoMode = modeControl.selectedSegmentIndex == 1
-        camera.setVideoMode(isVideo: isVideoMode) // Переключаем качество
+        camera.setVideoMode(isVideo: isVideoMode)
     }
     
     @objc private func zoomChanged() {
@@ -141,6 +163,10 @@ class ViewController: UIViewController {
     
     @objc private func aiToggled() {
         camera.useAIEnhancement = aiSwitch.isOn
+    }
+    
+    @objc private func exposureChanged() {
+        camera.setExposureBias(exposureSlider.value)
     }
 
     override func viewWillAppear(_ animated: Bool) {
@@ -153,20 +179,48 @@ class ViewController: UIViewController {
         camera.stop()
     }
 
+    // --- ОБРАБОТКА ТАПА (ФОКУС + ПОЛЗУНОК) ---
     @objc private func handleTap(_ gesture: UITapGestureRecognizer) {
         let point = gesture.location(in: metalView)
         let focusPoint = CGPoint(x: point.x / metalView.bounds.width, y: point.y / metalView.bounds.height)
         camera.focus(at: focusPoint)
+        currentFocusPoint = point
         
-        let focusSquare = UIView(frame: CGRect(x: point.x - 40, y: point.y - 40, width: 80, height: 80))
-        focusSquare.layer.borderColor = UIColor.yellow.cgColor
-        focusSquare.layer.borderWidth = 2
-        view.addSubview(focusSquare)
+        // Показываем квадрат фокуса
+        focusSquare.frame = CGRect(x: point.x - 40, y: point.y - 40, width: 80, height: 80)
+        focusSquare.isHidden = false
         
-        UIView.animate(withDuration: 0.5, animations: {
-            focusSquare.transform = CGAffineTransform(scaleX: 1.2, y: 1.2)
-            focusSquare.alpha = 0
-        }) { _ in focusSquare.removeFromSuperview() }
+        // Показываем ползунок яркости рядом с квадратом
+        exposureSlider.isHidden = false
+        exposureSlider.value = 0.0
+        
+        // Позиционируем ползунок справа от квадрата фокуса
+        exposureSlider.frame = CGRect(x: point.x + 50, y: point.y - 50, width: 30, height: 100)
+        exposureSlider.center = CGPoint(x: point.x + 60, y: point.y)
+        
+        // Сбрасываем таймер скрытия (если он был)
+        hideFocusTimer?.invalidate()
+        hideFocusTimer = Timer.scheduledTimer(withTimeInterval: 3.0, repeats: false) { [weak self] _ in
+            self?.hideFocusUI()
+        }
+        
+        // Анимация квадрата фокуса
+        focusSquare.transform = CGAffineTransform(scaleX: 1.2, y: 1.2)
+        UIView.animate(withDuration: 0.3) {
+            self.focusSquare.transform = .identity
+        }
+    }
+    
+    private func hideFocusUI() {
+        UIView.animate(withDuration: 0.3, animations: {
+            self.focusSquare.alpha = 0
+            self.exposureSlider.alpha = 0
+        }) { _ in
+            self.focusSquare.isHidden = true
+            self.exposureSlider.isHidden = true
+            self.focusSquare.alpha = 1
+            self.exposureSlider.alpha = 1
+        }
     }
 
     @objc private func recordButtonTapped() {
