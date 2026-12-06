@@ -11,11 +11,10 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
     private let movieOutput = AVCaptureMovieFileOutput()
     private let queue = DispatchQueue(label: "camera.queue")
     
-    var onSampleBuffer: ((CMSampleBuffer, UIInterfaceOrientation) -> Void)?
+    var onSampleBuffer: ((CMSampleBuffer) -> Void)?
     var videoDevice: AVCaptureDevice?
     
     private let ciContext = CIContext()
-    private var currentOrientation: UIInterfaceOrientation = .portrait
 
     func configure() {
         session.beginConfiguration()
@@ -36,24 +35,44 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
         
         if session.canAddOutput(movieOutput) { session.addOutput(movieOutput) }
 
-        session.commitConfiguration()
+        // ВКЛЮЧАЕМ АВТОМАТИЧЕСКИЙ ПОВОРОТ
+        if let connection = output.connection(with: .video) {
+            if #available(iOS 17.0, *) {
+                // Для новых iOS
+                if connection.isVideoRotationAngleSupported(0) {
+                    connection.videoRotationAngle = 0 // Сбрасываем в дефолт, система сама повернет
+                }
+            } else {
+                // Для iPhone 8 (iOS 16)
+                if connection.isVideoOrientationSupported {
+                    connection.videoOrientation = .portrait // Начальная ориентация
+                }
+            }
+        }
         
-        // Следим за поворотом экрана
+        // Слушаем поворот устройства, чтобы менять videoOrientation
         NotificationCenter.default.addObserver(self, selector: #selector(orientationChanged), name: UIDevice.orientationDidChangeNotification, object: nil)
         UIDevice.current.beginGeneratingDeviceOrientationNotifications()
+
+        session.commitConfiguration()
     }
 
     @objc private func orientationChanged() {
+        guard let connection = output.connection(with: .video) else { return }
         let deviceOrientation = UIDevice.current.orientation
-        if deviceOrientation.isValidInterfaceOrientation {
-            if deviceOrientation == .portrait {
-                currentOrientation = .portrait
-            } else if deviceOrientation == .landscapeLeft {
-                currentOrientation = .landscapeRight // Инверсия из-за камеры
-            } else if deviceOrientation == .landscapeRight {
-                currentOrientation = .landscapeLeft
-            } else if deviceOrientation == .portraitUpsideDown {
-                currentOrientation = .portraitUpsideDown
+        
+        if connection.isVideoOrientationSupported {
+            switch deviceOrientation {
+            case .portrait:
+                connection.videoOrientation = .portrait
+            case .landscapeLeft:
+                connection.videoOrientation = .landscapeRight
+            case .landscapeRight:
+                connection.videoOrientation = .landscapeLeft
+            case .portraitUpsideDown:
+                connection.videoOrientation = .portraitUpsideDown
+            default:
+                break
             }
         }
     }
@@ -69,7 +88,7 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
     }
 
     func captureOutput(_ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer, from connection: AVCaptureConnection) {
-        onSampleBuffer?(sampleBuffer, currentOrientation)
+        onSampleBuffer?(sampleBuffer)
     }
 
     func focus(at point: CGPoint) {
@@ -107,18 +126,14 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
         
         guard let cgImage = ciContext.createCGImage(outputImage, from: outputImage.extent) else { return }
         
+        // Ориентация для фото
+        let deviceOrientation = UIDevice.current.orientation
         var orientation: UIImage.Orientation = .up
-        switch currentOrientation {
-        case .portrait: orientation = .up
-        case .portraitUpsideDown: orientation = .down
-        case .landscapeLeft: orientation = .left
-        case .landscapeRight: orientation = .right
-        default: break
-        }
+        if deviceOrientation == .landscapeLeft { orientation = .left }
+        else if deviceOrientation == .landscapeRight { orientation = .right }
         
         let finalImage = UIImage(cgImage: cgImage, scale: 1.0, orientation: orientation)
         UIImageWriteToSavedPhotosAlbum(finalImage, nil, nil, nil)
-        print("Фото сохранено с эффектом")
     }
 
     func startRecording() {
