@@ -130,6 +130,7 @@ class ViewController: UIViewController {
 
     @objc private func modeChanged() {
         isVideoMode = modeControl.selectedSegmentIndex == 1
+        camera.setVideoMode(isVideo: isVideoMode) // Переключаем качество
     }
     
     @objc private func zoomChanged() {
@@ -170,13 +171,9 @@ class ViewController: UIViewController {
 
     @objc private func recordButtonTapped() {
         if !isVideoMode {
-            // Берем снимок прямо с экрана (с эффектом)
             if let image = renderer.captureCurrentFrame() {
-                // Сохраняем в галерею
                 UIImageWriteToSavedPhotosAlbum(image, nil, nil, nil)
-                print("Фото (скриншот) сохранено")
             }
-            
             UIView.animate(withDuration: 0.1, animations: {
                 self.recordButton.transform = CGAffineTransform(scaleX: 0.8, y: 0.8)
             }) { _ in
