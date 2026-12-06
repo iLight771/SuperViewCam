@@ -51,7 +51,7 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
             }
         }
         
-        // Включаем автофокус по умолчанию при запуске
+        // Автофокус при запуске
         do {
             try device.lockForConfiguration()
             if device.isFocusModeSupported(.continuousAutoFocus) {
@@ -73,6 +73,7 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
         session.beginConfiguration()
         
         if isVideo {
+            // Включаем 4K 60fps для записи
             if session.canSetSessionPreset(.hd4K3840x2160) {
                 session.sessionPreset = .hd4K3840x2160
             } else {
@@ -161,12 +162,10 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
         } catch { print("Ошибка зума: \(error)") }
     }
     
-    // --- УПРАВЛЕНИЕ ЯРКОСТЬЮ (ЭКСПОЗИЦИЕЙ) ---
     func setExposureBias(_ bias: Float) {
         guard let device = videoDevice else { return }
         do {
             try device.lockForConfiguration()
-            // Ограничиваем от -2.0 до +2.0 (как в iPhone)
             let clampedBias = max(-2.0, min(bias, 2.0))
             device.setExposureTargetBias(clampedBias, completionHandler: nil)
             device.unlockForConfiguration()
@@ -177,12 +176,10 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
         guard let device = videoDevice else { return }
         do {
             try device.lockForConfiguration()
-            // Фокусировка
             if device.isFocusPointOfInterestSupported && device.isFocusModeSupported(.autoFocus) {
                 device.focusPointOfInterest = point
                 device.focusMode = .autoFocus
                 
-                // Возвращаем автофокус через секунду, чтобы не залипал
                 DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
                     if device.isFocusModeSupported(.continuousAutoFocus) {
                         try? device.lockForConfiguration()
@@ -191,13 +188,10 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
                     }
                 }
             }
-            
-            // Экспозиция по тапу
             if device.isExposurePointOfInterestSupported && device.isExposureModeSupported(.autoExpose) {
                 device.exposurePointOfInterest = point
                 device.exposureMode = .autoExpose
             }
-            
             device.unlockForConfiguration()
         } catch { print("Ошибка фокуса: \(error)") }
     }
@@ -212,12 +206,157 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
         movieOutput.stopRecording()
     }
     
+    // --- ПОСТ-ОБРАБОТКА ВИДЕО С ЭФФЕКТОМ ---
     func fileOutput(_ output: AVCaptureFileOutput, didFinishRecordingTo outputFileURL: URL, from connections: [AVCaptureConnection], error: Error?) {
-        guard error == nil else { return }
-        PHPhotoLibrary.shared().performChanges({
-            PHAssetChangeRequest.creationRequestForAssetFromVideo(atFileURL: outputFileURL)
-        }) { saved, error in
-            if saved { print("Видео сохранено!") }
+        guard error == nil else {
+            print("Ошибка записи: \(String(describing: error))")
+            return
+        }
+        
+        print("Запись завершена. Начинаем наложение эффекта...")
+        let processedURL = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("processed.mp4")
+        try? FileManager.default.removeItem(at: processedURL)
+        
+        // Запускаем обработку в фоне
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            self?.applyEffectToVideo(inputURL: outputFileURL, outputURL: processedURL) { success in
+                if success {
+                    PHPhotoLibrary.shared().performChanges({
+                        PHAssetChangeRequest.creationRequestForAssetFromVideo(atFileURL: processedURL)
+                    }) { saved, error in
+                        if saved { print("Видео с эффектом сохранено!") }
+                        else { print("Ошибка галереи: \(String(describing: error))") }
+                    }
+                } else {
+                    print("Ошибка обработки видео")
+                }
+            }
+        }
+    }
+    
+    private func applyEffectToVideo(inputURL: URL, outputURL: URL, completion: @escaping (Bool) -> Void) {
+        let asset = AVAsset(url: inputURL)
+        
+        guard let reader = try? AVAssetReader(asset: asset),
+              let videoTrack = asset.tracks(withMediaType: .video).first else {
+            completion(false)
+            return
+        }
+        
+        let readerSettings: [String: Any] = [
+            kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA
+        ]
+        let readerOutput = AVAssetReaderTrackOutput(track: videoTrack, outputSettings: readerSettings)
+        reader.add(readerOutput)
+        
+        guard let writer = try? AVAssetWriter(outputURL: outputURL, fileType: .mp4) else {
+            completion(false)
+            return
+        }
+        
+        // Сохраняем оригинальную ориентацию и размер
+        let videoSize = videoTrack.naturalSize
+        let transform = videoTrack.preferredTransform
+        
+        let writerSettings: [String: Any] = [
+            AVVideoCodecKey: AVVideoCodecType.h264,
+            AVVideoWidthKey: videoSize.width,
+            AVVideoHeightKey: videoSize.height
+        ]
+        let writerInput = AVAssetWriterInput(mediaType: .video, outputSettings: writerSettings)
+        writerInput.expectsMediaDataInRealTime = false
+        writerInput.transform = transform
+        writer.add(writerInput)
+        
+        // Добавляем аудио, если есть
+        var audioReaderOutput: AVAssetReaderTrackOutput?
+        var audioWriterInput: AVAssetWriterInput?
+        
+        if let audioTrack = asset.tracks(withMediaType: .audio).first,
+           let aReader = try? AVAssetReaderTrackOutput(track: audioTrack, outputSettings: nil) {
+            audioReaderOutput = aReader
+            reader.add(aReader)
+            
+            let audioSettings: [String: Any] = [
+                AVFormatIDKey: kAudioFormatMPEG4AAC,
+                AVNumberOfChannelsKey: 2,
+                AVSampleRateKey: 44100
+            ]
+            let aInput = AVAssetWriterInput(mediaType: .audio, outputSettings: audioSettings)
+            if writer.canAdd(aInput) {
+                writer.add(aInput)
+                audioWriterInput = aInput
+            }
+        }
+        
+        writer.startWriting()
+        writer.startSession(atSourceTime: .zero)
+        reader.startReading()
+        
+        let videoQueue = DispatchQueue(label: "videoProcessing")
+        writerInput.requestMediaDataWhenReady(on: videoQueue) {
+            while writerInput.isReadyForMoreMediaData {
+                guard let sampleBuffer = readerOutput.copyNextSampleBuffer() else {
+                    writerInput.markAsFinished()
+                    audioWriterInput?.markAsFinished()
+                    writer.finishWriting {
+                        DispatchQueue.main.async {
+                            completion(writer.status == .completed)
+                        }
+                    }
+                    return
+                }
+                
+                if let imageBuffer = CMSampleBufferGetImageBuffer(sampleBuffer) {
+                    let ciImage = CIImage(cvPixelBuffer: imageBuffer)
+                    let width = ciImage.extent.width
+                    let height = ciImage.extent.height
+                    
+                    // Применяем тот же эффект линзы
+                    let filter = CIFilter(name: "CIBumpDistortion")!
+                    filter.setValue(ciImage, forKey: kCIInputImageKey)
+                    filter.setValue(CIVector(x: width/2, y: height/2), forKey: kCIInputCenterKey)
+                    filter.setValue(min(width, height) * 0.6, forKey: kCIInputRadiusKey)
+                    filter.setValue(0.4, forKey: kCIInputScaleKey)
+                    
+                    if let outputImage = filter.outputImage {
+                        // Отрендерить в новый буфер
+                        var newPixelBuffer: CVPixelBuffer?
+                        CVPixelBufferCreate(kCFAllocatorDefault, Int(width), Int(height), kCVPixelFormatType_32BGRA, nil, &newPixelBuffer)
+                        
+                        if let buffer = newPixelBuffer {
+                            self.ciContext.render(outputImage, to: buffer)
+                            
+                            // Конвертируем буфер обратно в CMSampleBuffer
+                            var newSampleBuffer: CMSampleBuffer?
+                            var timingInfo = CMSampleTimingInfo()
+                            CMSampleBufferGetSampleTimingInfo(sampleBuffer, at: 0, timingInfoOut: &timingInfo)
+                            
+                            var formatDescription: CMFormatDescription?
+                            CMVideoFormatDescriptionCreateForImageBuffer(allocator: kCFAllocatorDefault, imageBuffer: buffer, formatDescriptionOut: &formatDescription)
+                            
+                            if let format = formatDescription {
+                                CMSampleBufferCreateReadyWithImageBuffer(allocator: kCFAllocatorDefault, imageBuffer: buffer, formatDescription: format, sampleTiming: &timingInfo, sampleBufferOut: &newSampleBuffer)
+                                
+                                if let newBuffer = newSampleBuffer {
+                                    writerInput.append(newBuffer)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            
+            // Аудио (просто пропускаем)
+            if let aInput = audioWriterInput, let aOutput = audioReaderOutput {
+                while aInput.isReadyForMoreMediaData {
+                    if let sample = aOutput.copyNextSampleBuffer() {
+                        aInput.append(sample)
+                    } else {
+                        break
+                    }
+                }
+            }
         }
     }
     
