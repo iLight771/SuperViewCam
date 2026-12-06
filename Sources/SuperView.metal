@@ -19,18 +19,24 @@ fragment float4 fragment_main(VertexOut in [[stage_in]],
                               texture2d<float> src [[texture(0)]],
                               constant float &aspect [[buffer(0)]]) {
     
+    // 1. Центрируем координаты
     float2 p = in.uv - 0.5;
-    p.x *= aspect;
-
-    // Агрессивный эффект GoPro SuperView
-    p.x *= 1.0 + 0.65 * (p.x * p.x);
-    p.y *= 1.0 + 0.45 * (p.y * p.y);
-
+    
+    // 2. Сила эффекта "рыбий глаз" (чем больше, тем сильнее гнет)
+    float strength = 0.75; 
+    
+    // 3. Формула бочкообразного искажения (GoPro SuperView)
+    float r2 = dot(p, p); // Квадрат расстояния от центра
+    p *= (1.0 + strength * r2);
+    
+    // 4. Возвращаем обратно
     float2 srcUV = p + 0.5;
-    srcUV.x /= aspect;
+    
+    // 5. Если вышли за края — рисуем ЧЕРНЫЙ цвет (как объектив камеры)
+    if (srcUV.x < 0.0 || srcUV.x > 1.0 || srcUV.y < 0.0 || srcUV.y > 1.0) {
+        return float4(0.0, 0.0, 0.0, 1.0);
+    }
 
-    srcUV = (srcUV - 0.5) * 1.15 + 0.5; 
-
-    constexpr sampler s(address::clamp_to_edge, filter::linear);
+    constexpr sampler s(address::clamp_to_zero, filter::linear);
     return src.sample(s, srcUV);
 }
