@@ -1,6 +1,7 @@
 import MetalKit
 import AVFoundation
 import CoreVideo
+import UIKit
 
 final class MetalRenderer: NSObject, MTKViewDelegate {
     private let device: MTLDevice
@@ -10,12 +11,14 @@ final class MetalRenderer: NSObject, MTKViewDelegate {
     private var inputTexture: MTLTexture?
     
     var currentPixelBuffer: CVPixelBuffer?
+    private weak var metalView: MTKView?
 
     init(metalView: MTKView) {
         guard let device = MTLCreateSystemDefaultDevice(),
               let queue = device.makeCommandQueue() else { fatalError("Metal недоступен") }
         self.device = device
         self.commandQueue = queue
+        self.metalView = metalView
         super.init()
 
         metalView.device = device
@@ -71,4 +74,13 @@ final class MetalRenderer: NSObject, MTKViewDelegate {
     }
 
     func mtkView(_ view: MTKView, drawableSizeWillChange size: CGSize) {}
+    
+    // --- МЕТОД ДЛЯ СНИМКА ЭКРАНА ---
+    func captureCurrentFrame() -> UIImage? {
+        guard let view = metalView else { return nil }
+        let renderer = UIGraphicsImageRenderer(size: view.bounds.size)
+        return renderer.image { context in
+            view.drawHierarchy(in: view.bounds, afterScreenUpdates: true)
+        }
+    }
 }
