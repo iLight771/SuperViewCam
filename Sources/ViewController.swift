@@ -11,6 +11,12 @@ class ViewController: UIViewController {
     private var modeControl: UISegmentedControl!
     private var innerCircle: UIView!
     
+    // Новые элементы
+    private var zoomSlider: UISlider!
+    private var zoomLabel: UILabel!
+    private var aiSwitch: UISwitch!
+    private var aiLabel: UILabel!
+    
     private var isRecording = false
     private var isVideoMode = false
 
@@ -41,12 +47,14 @@ class ViewController: UIViewController {
     }
     
     private func setupUI() {
+        // Переключатель ФОТО/ВИДЕО
         modeControl = UISegmentedControl(items: ["ФОТО", "ВИДЕО"])
         modeControl.selectedSegmentIndex = 0
         modeControl.translatesAutoresizingMaskIntoConstraints = false
         modeControl.addTarget(self, action: #selector(modeChanged), for: .valueChanged)
         view.addSubview(modeControl)
         
+        // Кнопка записи
         recordButton = UIButton(type: .custom)
         recordButton.translatesAutoresizingMaskIntoConstraints = false
         recordButton.layer.cornerRadius = 35
@@ -71,18 +79,72 @@ class ViewController: UIViewController {
         recordButton.addTarget(self, action: #selector(recordButtonTapped), for: .touchUpInside)
         view.addSubview(recordButton)
         
+        // Слайдер зума
+        zoomSlider = UISlider()
+        zoomSlider.minimumValue = 1.0
+        zoomSlider.maximumValue = 15.0
+        zoomSlider.value = 1.0
+        zoomSlider.translatesAutoresizingMaskIntoConstraints = false
+        zoomSlider.addTarget(self, action: #selector(zoomChanged), for: .valueChanged)
+        view.addSubview(zoomSlider)
+        
+        zoomLabel = UILabel()
+        zoomLabel.text = "1.0x"
+        zoomLabel.textColor = .white
+        zoomLabel.textAlignment = .center
+        zoomLabel.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(zoomLabel)
+        
+        // Переключатель ИИ
+        aiSwitch = UISwitch()
+        aiSwitch.isOn = false
+        aiSwitch.translatesAutoresizingMaskIntoConstraints = false
+        aiSwitch.addTarget(self, action: #selector(aiToggled), for: .valueChanged)
+        view.addSubview(aiSwitch)
+        
+        aiLabel = UILabel()
+        aiLabel.text = "ИИ Улучшение"
+        aiLabel.textColor = .white
+        aiLabel.font = UIFont.systemFont(ofSize: 14, weight: .bold)
+        aiLabel.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(aiLabel)
+        
         NSLayoutConstraint.activate([
             modeControl.centerXAnchor.constraint(equalTo: view.centerXAnchor),
             modeControl.bottomAnchor.constraint(equalTo: recordButton.topAnchor, constant: -20),
+            
             recordButton.centerXAnchor.constraint(equalTo: view.centerXAnchor),
             recordButton.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -30),
             recordButton.widthAnchor.constraint(equalToConstant: 70),
-            recordButton.heightAnchor.constraint(equalToConstant: 70)
+            recordButton.heightAnchor.constraint(equalToConstant: 70),
+            
+            zoomLabel.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 20),
+            zoomLabel.centerXAnchor.constraint(equalTo: view.centerXAnchor),
+            
+            zoomSlider.topAnchor.constraint(equalTo: zoomLabel.bottomAnchor, constant: 10),
+            zoomSlider.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 40),
+            zoomSlider.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -40),
+            
+            aiSwitch.topAnchor.constraint(equalTo: zoomSlider.bottomAnchor, constant: 20),
+            aiSwitch.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -20),
+            
+            aiLabel.centerYAnchor.constraint(equalTo: aiSwitch.centerYAnchor),
+            aiLabel.trailingAnchor.constraint(equalTo: aiSwitch.leadingAnchor, constant: -10)
         ])
     }
 
     @objc private func modeChanged() {
         isVideoMode = modeControl.selectedSegmentIndex == 1
+    }
+    
+    @objc private func zoomChanged() {
+        let zoom = CGFloat(zoomSlider.value)
+        camera.setZoom(level: zoom)
+        zoomLabel.text = String(format: "%.1fx", zoom)
+    }
+    
+    @objc private func aiToggled() {
+        camera.useAIEnhancement = aiSwitch.isOn
     }
 
     override func viewWillAppear(_ animated: Bool) {
