@@ -17,27 +17,29 @@ vertex VertexOut vertex_main(uint vid [[vertex_id]]) {
 
 fragment float4 fragment_main(VertexOut in [[stage_in]],
                               texture2d<float> src [[texture(0)]],
-                              constant float &aspect [[buffer(0)]]) {
+                              constant float &aspect [[buffer(0)]],
+                              constant int &orientation [[buffer(1)]]) {
     
-    // 1. Центрируем
-    float2 p = in.uv - 0.5;
+    float2 uv = in.uv;
     
-    // 2. Убираем растяжение (пиксели квадратные)
-    p.x *= 1.0;
-    p.y *= 1.0;
-
-    // 3. Радиальная дисторсия (эффект линзы GoPro)
+    // Поворот UV-координат в зависимости от ориентации телефона
+    if (orientation == 1) { // Landscape Left
+        uv = float2(uv.y, 1.0 - uv.x);
+    } else if (orientation == 2) { // Landscape Right
+        uv = float2(1.0 - uv.y, uv.x);
+    }
+    
+    float2 p = uv - 0.5;
+    
+    // Эффект линзы (GoPro)
     float r2 = dot(p, p);
     float distortion = 1.0 + 0.5 * r2;
     p *= distortion;
-
-    // 4. Легкий зум
+    
     p *= 0.75;
 
-    // 5. Возвращаем обратно
     float2 srcUV = p + 0.5;
 
-    // ИСПРАВЛЕНО: двойное двоеточие для фильтра
     constexpr sampler s(address::clamp_to_edge, filter::linear);
     return src.sample(s, srcUV);
 }
