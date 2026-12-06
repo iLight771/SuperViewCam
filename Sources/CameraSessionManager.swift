@@ -21,13 +21,20 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
 
     func configure() {
         session.beginConfiguration()
-        session.sessionPreset = .hd1920x1080 // Дефолт для фото
+        session.sessionPreset = .hd1920x1080
 
         guard let device = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .back),
-              let input = try? AVCaptureDeviceInput(device: device) else { return }
+              let videoInput = try? AVCaptureDeviceInput(device: device) else { return }
         
         self.videoDevice = device
-        if session.canAddInput(input) { session.addInput(input) }
+        if session.canAddInput(videoInput) { session.addInput(videoInput) }
+
+        if let audioDevice = AVCaptureDevice.default(for: .audio),
+           let audioInput = try? AVCaptureDeviceInput(device: audioDevice) {
+            if session.canAddInput(audioInput) {
+                session.addInput(audioInput)
+            }
+        }
 
         output.videoSettings = [
             kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA
@@ -44,13 +51,21 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
             }
         }
         
+        // Включаем автофокус по умолчанию при запуске
+        do {
+            try device.lockForConfiguration()
+            if device.isFocusModeSupported(.continuousAutoFocus) {
+                device.focusMode = .continuousAutoFocus
+            }
+            device.unlockForConfiguration()
+        } catch { print("Ошибка автофокуса: \(error)") }
+        
         NotificationCenter.default.addObserver(self, selector: #selector(orientationChanged), name: UIDevice.orientationDidChangeNotification, object: nil)
         UIDevice.current.beginGeneratingDeviceOrientationNotifications()
 
         session.commitConfiguration()
     }
     
-    // Переключение качества при выборе режима ВИДЕО
     func setVideoMode(isVideo: Bool) {
         guard self.isVideoMode != isVideo else { return }
         self.isVideoMode = isVideo
@@ -145,19 +160,44 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
             device.unlockForConfiguration()
         } catch { print("Ошибка зума: \(error)") }
     }
+    
+    // --- УПРАВЛЕНИЕ ЯРКОСТЬЮ (ЭКСПОЗИЦИЕЙ) ---
+    func setExposureBias(_ bias: Float) {
+        guard let device = videoDevice else { return }
+        do {
+            try device.lockForConfiguration()
+            // Ограничиваем от -2.0 до +2.0 (как в iPhone)
+            let clampedBias = max(-2.0, min(bias, 2.0))
+            device.setExposureTargetBias(clampedBias, completionHandler: nil)
+            device.unlockForConfiguration()
+        } catch { print("Ошибка экспозиции: \(error)") }
+    }
 
     func focus(at point: CGPoint) {
         guard let device = videoDevice else { return }
         do {
             try device.lockForConfiguration()
+            // Фокусировка
             if device.isFocusPointOfInterestSupported && device.isFocusModeSupported(.autoFocus) {
                 device.focusPointOfInterest = point
                 device.focusMode = .autoFocus
+                
+                // Возвращаем автофокус через секунду, чтобы не залипал
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+                    if device.isFocusModeSupported(.continuousAutoFocus) {
+                        try? device.lockForConfiguration()
+                        device.focusMode = .continuousAutoFocus
+                        device.unlockForConfiguration()
+                    }
+                }
             }
+            
+            // Экспозиция по тапу
             if device.isExposurePointOfInterestSupported && device.isExposureModeSupported(.autoExpose) {
                 device.exposurePointOfInterest = point
                 device.exposureMode = .autoExpose
             }
+            
             device.unlockForConfiguration()
         } catch { print("Ошибка фокуса: \(error)") }
     }
