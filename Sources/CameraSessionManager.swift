@@ -3,6 +3,8 @@ import Metal
 import CoreVideo
 import UIKit
 import CoreImage
+import CoreML
+import Vision
 import Photos
 
 final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, AVCaptureFileOutputRecordingDelegate {
@@ -13,6 +15,9 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
     
     var onSampleBuffer: ((CMSampleBuffer) -> Void)?
     var videoDevice: AVCaptureDevice?
+    
+    // Флаг для ИИ
+    var useAIEnhancement = false
     
     private let ciContext = CIContext()
 
@@ -35,7 +40,6 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
         
         if session.canAddOutput(movieOutput) { session.addOutput(movieOutput) }
 
-        // Включаем автоматический поворот для видео
         if let connection = output.connection(with: .video) {
             if connection.isVideoOrientationSupported {
                 connection.videoOrientation = .portrait 
@@ -82,6 +86,18 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
         onSampleBuffer?(sampleBuffer)
     }
 
+    // --- ЗУМ ---
+    func setZoom(level: CGFloat) {
+        guard let device = videoDevice else { return }
+        do {
+            try device.lockForConfiguration()
+            // Ограничиваем зум от 1.0 до 15.0
+            let zoomFactor = max(1.0, min(level, 15.0))
+            device.videoZoomFactor = zoomFactor
+            device.unlockForConfiguration()
+        } catch { print("Ошибка зума: \(error)") }
+    }
+
     func focus(at point: CGPoint) {
         guard let device = videoDevice else { return }
         do {
@@ -98,7 +114,6 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
         } catch { print("Ошибка фокуса: \(error)") }
     }
 
-    // --- ИСПРАВЛЕННОЕ СОХРАНЕНИЕ ФОТО ---
     func takePhoto(from pixelBuffer: CVPixelBuffer) {
         let ciImage = CIImage(cvPixelBuffer: pixelBuffer)
         let width = ciImage.extent.width
@@ -113,32 +128,48 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
         
         guard var outputImage = filter.outputImage else { return }
         
-        // 2. Обрезаем (зум 0.8), чтобы убрать черные края (так же как в шейдере)
+        // 2. Обрезаем
         let cropRect = CGRect(x: width * 0.1, y: height * 0.1, width: width * 0.8, height: height * 0.8)
         outputImage = outputImage.cropped(to: cropRect)
         outputImage = outputImage.transformed(by: CGAffineTransform(translationX: -cropRect.origin.x, y: -cropRect.origin.y))
         
-        // 3. Рендерим в UIImage
         guard let cgImage = ciContext.createCGImage(outputImage, from: outputImage.extent) else { return }
         
-        // 4. Поворачиваем фото в зависимости от того, как держим телефон
-        let deviceOrientation = UIDevice.current.orientation
-        var finalImage: UIImage
+        var finalImage = UIImage(cgImage: cgImage, scale: 1.0, orientation: getOrientation())
         
-        // Внимание: iOS камера всегда отдает горизонтальный буфер (landscapeRight).
-        // Нам нужно компенсировать это, чтобы фото сохранилось ровно.
-        if deviceOrientation == .portrait {
-            finalImage = UIImage(cgImage: cgImage, scale: 1.0, orientation: .right)
-        } else if deviceOrientation == .landscapeLeft {
-            finalImage = UIImage(cgImage: cgImage, scale: 1.0, orientation: .up)
-        } else if deviceOrientation == .landscapeRight {
-            finalImage = UIImage(cgImage: cgImage, scale: 1.0, orientation: .down)
-        } else {
-            finalImage = UIImage(cgImage: cgImage, scale: 1.0, orientation: .right) // По умолчанию как портрет
+        // 3. ИИ ОБРАБОТКА (если включена)
+        if useAIEnhancement {
+            finalImage = applyAIEnhancement(to: finalImage) ?? finalImage
         }
         
         UIImageWriteToSavedPhotosAlbum(finalImage, nil, nil, nil)
-        print("Фото сохранено с эффектом")
+    }
+
+    private func getOrientation() -> UIImage.Orientation {
+        switch UIDevice.current.orientation {
+        case .portrait: return .right
+        case .landscapeLeft: return .up
+        case .landscapeRight: return .down
+        default: return .right
+        }
+    }
+
+    // --- ЗАГЛУШКА ДЛЯ ИИ ---
+    private func applyAIEnhancement(to image: UIImage) -> UIImage? {
+        // ВАЖНО: Здесь будет код для Core ML.
+        // Пока что мы просто повышаем резкость и контраст стандартными средствами,
+        // чтобы ты увидел разницу.
+        
+        guard let ciImage = CIImage(image: image) else { return nil }
+        
+        let sharpenFilter = CIFilter(name: "CISharpenLuminance")!
+        sharpenFilter.setValue(ciImage, forKey: kCIInputImageKey)
+        sharpenFilter.setValue(0.8, forKey: kCIInputSharpnessKey) // Сила резкости
+        
+        guard let output = sharpenFilter.outputImage,
+              let cgImage = ciContext.createCGImage(output, from: output.extent) else { return nil }
+        
+        return UIImage(cgImage: cgImage, scale: image.scale, orientation: image.imageOrientation)
     }
 
     func startRecording() {
