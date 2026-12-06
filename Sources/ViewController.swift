@@ -14,6 +14,14 @@ class ViewController: UIViewController {
     private var isRecording = false
     private var isVideoMode = false
 
+    // Принудительно поворачиваем экран в горизонталь
+    override var supportedInterfaceOrientations: UIInterfaceOrientationMask {
+        return .landscapeRight
+    }
+    override var shouldAutorotate: Bool {
+        return false
+    }
+
     override func viewDidLoad() {
         super.viewDidLoad()
         setupMetalView()
@@ -22,7 +30,6 @@ class ViewController: UIViewController {
         renderer = MetalRenderer(metalView: metalView)
         camera = CameraSessionManager()
         
-        // Связываем камеру с рендерером
         camera.onSampleBuffer = { [weak self] buffer in
             self?.renderer.update(with: buffer)
         }
@@ -42,14 +49,12 @@ class ViewController: UIViewController {
     }
     
     private func setupUI() {
-        // Переключатель Фото/Видео
         modeControl = UISegmentedControl(items: ["ФОТО", "ВИДЕО"])
         modeControl.selectedSegmentIndex = 0
         modeControl.translatesAutoresizingMaskIntoConstraints = false
         modeControl.addTarget(self, action: #selector(modeChanged), for: .valueChanged)
         view.addSubview(modeControl)
         
-        // Кнопка записи
         recordButton = UIButton(type: .custom)
         recordButton.translatesAutoresizingMaskIntoConstraints = false
         recordButton.layer.cornerRadius = 35
@@ -100,7 +105,7 @@ class ViewController: UIViewController {
 
     @objc private func handleTap(_ gesture: UITapGestureRecognizer) {
         let point = gesture.location(in: metalView)
-        let focusPoint = CGPoint(x: point.y / metalView.bounds.height, y: 1.0 - (point.x / metalView.bounds.width))
+        let focusPoint = CGPoint(x: point.x / metalView.bounds.width, y: point.y / metalView.bounds.height)
         camera.focus(at: focusPoint)
         
         let focusSquare = UIView(frame: CGRect(x: point.x - 40, y: point.y - 40, width: 80, height: 80))
@@ -116,7 +121,6 @@ class ViewController: UIViewController {
 
     @objc private func recordButtonTapped() {
         if !isVideoMode {
-            // ФОТО
             if let buffer = renderer.currentPixelBuffer {
                 camera.takePhoto(from: buffer)
             }
@@ -126,7 +130,6 @@ class ViewController: UIViewController {
                 UIView.animate(withDuration: 0.1) { self.recordButton.transform = .identity }
             }
         } else {
-            // ВИДЕО
             if isRecording {
                 camera.stopRecording()
                 isRecording = false
