@@ -16,7 +16,6 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
     var onSampleBuffer: ((CMSampleBuffer) -> Void)?
     var videoDevice: AVCaptureDevice?
     
-    // Флаг для ИИ
     var useAIEnhancement = false
     
     private let ciContext = CIContext()
@@ -86,12 +85,10 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
         onSampleBuffer?(sampleBuffer)
     }
 
-    // --- ЗУМ ---
     func setZoom(level: CGFloat) {
         guard let device = videoDevice else { return }
         do {
             try device.lockForConfiguration()
-            // Ограничиваем зум от 1.0 до 15.0
             let zoomFactor = max(1.0, min(level, 15.0))
             device.videoZoomFactor = zoomFactor
             device.unlockForConfiguration()
@@ -114,57 +111,62 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
         } catch { print("Ошибка фокуса: \(error)") }
     }
 
+    // --- ИСПРАВЛЕННОЕ СОХРАНЕНИЕ ФОТО ---
     func takePhoto(from pixelBuffer: CVPixelBuffer) {
-        let ciImage = CIImage(cvPixelBuffer: pixelBuffer)
+        var ciImage = CIImage(cvPixelBuffer: pixelBuffer)
         let width = ciImage.extent.width
         let height = ciImage.extent.height
         
-        // 1. Применяем эффект линзы
+        // 1. СНАЧАЛА ПОВОРАЧИВАЕМ КАРТИНКУ ПРАВИЛЬНО
+        let deviceOrientation = UIDevice.current.orientation
+        var orientationTransform = CGAffineTransform.identity
+        
+        if deviceOrientation == .portrait {
+            orientationTransform = CGAffineTransform(rotationAngle: .pi / 2).translatedBy(x: 0, y: -height)
+        } else if deviceOrientation == .landscapeLeft {
+            // Ничего не делаем (камера и так смотрит сюда)
+        } else if deviceOrientation == .landscapeRight {
+            orientationTransform = CGAffineTransform(rotationAngle: .pi).translatedBy(x: -width, y: -height)
+        }
+        
+        ciImage = ciImage.transformed(by: orientationTransform)
+        
+        let newWidth = ciImage.extent.width
+        let newHeight = ciImage.extent.height
+        
+        // 2. ТЕПЕРЬ ПРИМЕНЯЕМ ЭФФЕКТ ЛИНЗЫ (когда картинка уже ровная)
         let filter = CIFilter(name: "CIBumpDistortion")!
         filter.setValue(ciImage, forKey: kCIInputImageKey)
-        filter.setValue(CIVector(x: width/2, y: height/2), forKey: kCIInputCenterKey)
-        filter.setValue(min(width, height) * 0.6, forKey: kCIInputRadiusKey)
+        filter.setValue(CIVector(x: newWidth/2, y: newHeight/2), forKey: kCIInputCenterKey)
+        filter.setValue(min(newWidth, newHeight) * 0.6, forKey: kCIInputRadiusKey)
         filter.setValue(0.4, forKey: kCIInputScaleKey)
         
         guard var outputImage = filter.outputImage else { return }
         
-        // 2. Обрезаем
-        let cropRect = CGRect(x: width * 0.1, y: height * 0.1, width: width * 0.8, height: height * 0.8)
+        // 3. ОБРЕЗАЕМ (зумим на 10%, чтобы убрать черные края)
+        let cropRect = CGRect(x: newWidth * 0.1, y: newHeight * 0.1, width: newWidth * 0.8, height: newHeight * 0.8)
         outputImage = outputImage.cropped(to: cropRect)
         outputImage = outputImage.transformed(by: CGAffineTransform(translationX: -cropRect.origin.x, y: -cropRect.origin.y))
         
+        // 4. РЕНДЕРИМ
         guard let cgImage = ciContext.createCGImage(outputImage, from: outputImage.extent) else { return }
         
-        var finalImage = UIImage(cgImage: cgImage, scale: 1.0, orientation: getOrientation())
+        var finalImage = UIImage(cgImage: cgImage, scale: 1.0, orientation: .up)
         
-        // 3. ИИ ОБРАБОТКА (если включена)
+        // 5. ИИ
         if useAIEnhancement {
             finalImage = applyAIEnhancement(to: finalImage) ?? finalImage
         }
         
         UIImageWriteToSavedPhotosAlbum(finalImage, nil, nil, nil)
+        print("Фото сохранено с эффектом")
     }
 
-    private func getOrientation() -> UIImage.Orientation {
-        switch UIDevice.current.orientation {
-        case .portrait: return .right
-        case .landscapeLeft: return .up
-        case .landscapeRight: return .down
-        default: return .right
-        }
-    }
-
-    // --- ЗАГЛУШКА ДЛЯ ИИ ---
     private func applyAIEnhancement(to image: UIImage) -> UIImage? {
-        // ВАЖНО: Здесь будет код для Core ML.
-        // Пока что мы просто повышаем резкость и контраст стандартными средствами,
-        // чтобы ты увидел разницу.
-        
         guard let ciImage = CIImage(image: image) else { return nil }
-        
         let sharpenFilter = CIFilter(name: "CISharpenLuminance")!
         sharpenFilter.setValue(ciImage, forKey: kCIInputImageKey)
-        sharpenFilter.setValue(0.8, forKey: kCIInputSharpnessKey) // Сила резкости
+        sharpenFilter.setValue(0.8, forKey: kCIInputSharpnessKey)
         
         guard let output = sharpenFilter.outputImage,
               let cgImage = ciContext.createCGImage(output, from: output.extent) else { return nil }
