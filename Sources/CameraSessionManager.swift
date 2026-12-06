@@ -68,34 +68,43 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
         } catch { print("Ошибка фокуса: \(error)") }
     }
 
-    // --- ИСПРАВЛЕННОЕ СОХРАНЕНИЕ ФОТО ---
+    // --- СОХРАНЕНИЕ ФОТО С ПРАВИЛЬНЫМ ЭФФЕКТОМ ---
     func takePhoto(from pixelBuffer: CVPixelBuffer) {
         let ciImage = CIImage(cvPixelBuffer: pixelBuffer)
         let width = ciImage.extent.width
         let height = ciImage.extent.height
         
-        // 1. Применяем эффект (Bump Distortion)
+        // Применяем тот же эффект, что и в шейдере
         let filter = CIFilter(name: "CIBumpDistortion")!
         filter.setValue(ciImage, forKey: kCIInputImageKey)
         filter.setValue(CIVector(x: width/2, y: height/2), forKey: kCIInputCenterKey)
-        filter.setValue(min(width, height) * 0.5, forKey: kCIInputRadiusKey)
-        filter.setValue(0.45, forKey: kCIInputScaleKey)
+        filter.setValue(min(width, height) * 0.6, forKey: kCIInputRadiusKey)
+        filter.setValue(0.35, forKey: kCIInputScaleKey)
         
         guard var outputImage = filter.outputImage else { return }
         
-        // 2. Обрезаем и масштабируем (зумируем на 35%, чтобы убрать черные края)
-        let cropRect = CGRect(x: width * 0.175, y: height * 0.175, width: width * 0.65, height: height * 0.65)
+        // Легкая обрезка (зум), чтобы убрать черные края, сохраняя пропорции 16:9
+        let cropRect = CGRect(x: width * 0.075, y: height * 0.075, width: width * 0.85, height: height * 0.85)
         outputImage = outputImage.cropped(to: cropRect)
-        
-        // 3. Переносим начало координат в 0,0 (важно для сохранения)
         outputImage = outputImage.transformed(by: CGAffineTransform(translationX: -cropRect.origin.x, y: -cropRect.origin.y))
         
-        // 4. Рендерим в UIImage
+        // Рендерим в UIImage
         guard let cgImage = ciContext.createCGImage(outputImage, from: outputImage.extent) else { return }
         
-        let finalImage = UIImage(cgImage: cgImage)
+        // Определяем ориентацию
+        let deviceOrientation = UIDevice.current.orientation
+        var finalImage: UIImage
+        
+        if deviceOrientation == .landscapeLeft {
+            finalImage = UIImage(cgImage: cgImage, scale: 1.0, orientation: .right)
+        } else if deviceOrientation == .landscapeRight {
+            finalImage = UIImage(cgImage: cgImage, scale: 1.0, orientation: .left)
+        } else {
+            finalImage = UIImage(cgImage: cgImage, scale: 1.0, orientation: .up)
+        }
+        
         UIImageWriteToSavedPhotosAlbum(finalImage, nil, nil, nil)
-        print("Фото сохранено с SuperView")
+        print("Фото сохранено")
     }
 
     func startRecording() {
