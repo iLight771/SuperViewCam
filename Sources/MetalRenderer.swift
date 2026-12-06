@@ -10,6 +10,7 @@ final class MetalRenderer: NSObject, MTKViewDelegate {
     private var inputTexture: MTLTexture?
     
     var currentPixelBuffer: CVPixelBuffer?
+    var currentOrientation: UIInterfaceOrientation = .portrait
 
     init(metalView: MTKView) {
         guard let device = MTLCreateSystemDefaultDevice(),
@@ -33,11 +34,12 @@ final class MetalRenderer: NSObject, MTKViewDelegate {
         pipelineState = try? device.makeRenderPipelineState(descriptor: desc)
     }
 
-    func update(with sampleBuffer: CMSampleBuffer) {
+    func update(with sampleBuffer: CMSampleBuffer, orientation: UIInterfaceOrientation) {
         guard let pixelBuffer = CMSampleBufferGetImageBuffer(sampleBuffer),
               let cache = textureCache else { return }
         
-        currentPixelBuffer = pixelBuffer // Сохраняем для фото
+        currentPixelBuffer = pixelBuffer
+        currentOrientation = orientation
 
         let width = CVPixelBufferGetWidth(pixelBuffer)
         let height = CVPixelBufferGetHeight(pixelBuffer)
@@ -60,8 +62,16 @@ final class MetalRenderer: NSObject, MTKViewDelegate {
 
         encoder.setRenderPipelineState(pipeline)
         encoder.setFragmentTexture(input, index: 0)
+        
         var aspect = Float(view.drawableSize.width / view.drawableSize.height)
+        // Передаем ориентацию: 0 - портрет, 1 - ландшафт левый, 2 - ландшафт правый
+        var orientationValue: Int32 = 0
+        if currentOrientation == .landscapeLeft { orientationValue = 1 }
+        if currentOrientation == .landscapeRight { orientationValue = 2 }
+        
         encoder.setFragmentBytes(&aspect, length: MemoryLayout<Float>.size, index: 0)
+        encoder.setFragmentBytes(&orientationValue, length: MemoryLayout<Int32>.size, index: 1)
+        
         encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
         encoder.endEncoding()
         buffer.present(drawable)
