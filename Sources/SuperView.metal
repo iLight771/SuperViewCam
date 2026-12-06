@@ -19,15 +19,23 @@ fragment float4 fragment_main(VertexOut in [[stage_in]],
                               texture2d<float> src [[texture(0)]],
                               constant float &aspect [[buffer(0)]]) {
     
-    float2 p = in.uv - 0.5;
+    float2 uv = in.uv;
+    
+    // 1. Автоматический поворот в зависимости от того, как держим телефон
+    if (aspect < 1.0) {
+        uv = float2(uv.y, 1.0 - uv.x); // Вертикально
+    }
 
-    // Эффект линзы (дисторсия)
+    // 2. Центрируем
+    float2 p = uv - 0.5;
+
+    // 3. Эффект линзы (дисторсия)
     float r2 = dot(p, p);
-    float distortion = 1.0 + 0.5 * r2;
+    float distortion = 1.0 + 0.4 * r2; // 0.4 - сила эффекта
     p *= distortion;
 
-    // Зум, чтобы убрать черные края
-    p *= 0.75;
+    // 4. Легкий зум (убирает черные края, не искажая пропорции объектов)
+    p *= 0.8;
 
     float2 srcUV = p + 0.5;
 
