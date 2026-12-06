@@ -35,8 +35,14 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
         
         if session.canAddOutput(movieOutput) { session.addOutput(movieOutput) }
 
-        // Убрали принудительный поворот. Теперь система сама повернет картинку под landscape.
-        
+        // Даем системе понять, что мы хотим автоматический поворот
+        if let conn = output.connection(with: .video) {
+            if conn.isVideoOrientationSupported {
+                conn.videoOrientation = .portrait // по умолчанию
+                // Система сама перевернет картинку при повороте устройства через AVFoundation
+            }
+        }
+
         session.commitConfiguration()
     }
 
@@ -77,7 +83,7 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
         filter?.setValue(ciImage, forKey: kCIInputImageKey)
         filter?.setValue(CIVector(x: ciImage.extent.midX, y: ciImage.extent.midY), forKey: kCIInputCenterKey)
         filter?.setValue(min(ciImage.extent.width, ciImage.extent.height) * 0.8, forKey: kCIInputRadiusKey)
-        filter?.setValue(0.75, forKey: kCIInputScaleKey) // Сила искажения как в шейдере
+        filter?.setValue(0.75, forKey: kCIInputScaleKey)
         
         guard let outputImage = filter?.outputImage,
               let cgImage = ciContext.createCGImage(outputImage, from: outputImage.extent) else { return }
