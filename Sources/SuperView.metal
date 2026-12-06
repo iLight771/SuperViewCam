@@ -19,25 +19,17 @@ fragment float4 fragment_main(VertexOut in [[stage_in]],
                               texture2d<float> src [[texture(0)]],
                               constant float &aspect [[buffer(0)]]) {
     
-    // Центрируем координаты в диапазон [-0.5, 0.5]
     float2 p = in.uv - 0.5;
+    p.x *= aspect;
 
-    // --- ПРИМЕНЯЕМ ЭФФЕКТ SUPERVIEW ---
-    // Коэффициенты подобраны так, чтобы центр увеличивался, а края сжимались.
-    // Это программная эмуляция широкоугольной линзы GoPro.
-    
-    // Искажение по X (горизонталь)
-    p.x *= 1.0 - 0.35 * fabs(p.x);
-    // Искажение по Y (вертикаль)
-    p.y *= 1.0 - 0.20 * fabs(p.y);
+    // Агрессивный эффект GoPro SuperView
+    p.x *= 1.0 + 0.65 * (p.x * p.x);
+    p.y *= 1.0 + 0.45 * (p.y * p.y);
 
-    // Возвращаем координаты в диапазон [0, 1]
     float2 srcUV = p + 0.5;
+    srcUV.x /= aspect;
 
-    // Отсекаем то, что вышло за края (чтобы не было черных полос)
-    if (srcUV.x < 0.0 || srcUV.x > 1.0 || srcUV.y < 0.0 || srcUV.y > 1.0) {
-        return float4(0.0, 0.0, 0.0, 1.0); // Черный цвет по краям
-    }
+    srcUV = (srcUV - 0.5) * 1.15 + 0.5; 
 
     constexpr sampler s(address::clamp_to_edge, filter::linear);
     return src.sample(s, srcUV);
