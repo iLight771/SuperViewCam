@@ -18,14 +18,15 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
         }
         if session.canAddInput(input) { session.addInput(input) }
 
+        // ИСПРАВЛЕНИЕ: Используем BGRA вместо YUV для прямой совместимости с Metal
         output.videoSettings = [
-            kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_420YpCbCr8BiPlanarFullRange
+            kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA
         ]
         output.alwaysDiscardsLateVideoFrames = true
         output.setSampleBufferDelegate(self, queue: queue)
         if session.canAddOutput(output) { session.addOutput(output) }
 
-        // ИСПРАВЛЕНО: Безопасная проверка версии iOS для поворота
+        // Поворот камеры
         if let conn = output.connection(with: .video) {
             if #available(iOS 17.0, *) {
                 if conn.isVideoRotationAngleSupported(90) {
