@@ -13,17 +13,13 @@ final class CameraSessionManager: NSObject {
     var videoDevice: AVCaptureDevice?
     private var isRecording = false
     
-    // Инициализация камеры и фильтра
     func setup(metalView: BBMetalView) {
         do {
-            // Ставим 720p для стабильности
             camera = try BBMetalCamera(sessionPreset: .hd1280x720)
-            
-            // Находим устройство для управления фокусом
             videoDevice = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .back)
             
-            // Фильтр искажения
-            filter = BBMetalBulgeFilter(center: .zero, radius: 0.5, scale: 0.5)
+            // ИСПРАВЛЕНО: используем BBMetalPosition(x:y:) вместо .zero
+            filter = BBMetalBulgeFilter(center: BBMetalPosition(x: 0, y: 0), radius: 0.5, scale: 0.5)
             
             if let camera = camera, let filter = filter {
                 camera.add(consumer: filter)
@@ -31,7 +27,6 @@ final class CameraSessionManager: NSObject {
                 camera.start()
             }
             
-            // Включаем автофокус при старте
             do {
                 if let device = videoDevice {
                     try device.lockForConfiguration()
@@ -47,7 +42,6 @@ final class CameraSessionManager: NSObject {
         }
     }
     
-    // Управление записью
     func startRecording() {
         guard let filter = filter, let camera = camera else { return }
         
@@ -55,8 +49,8 @@ final class CameraSessionManager: NSObject {
         try? FileManager.default.removeItem(at: tempURL)
         
         do {
-            videoWriter = try BBMetalVideoWriter(url: tempURL, frameSize: BBMetalIntSize(width: 720, height: 1280))
-            videoWriter?.fps = 60
+            // ИСПРАВЛЕНО: fps задается прямо в инициализаторе
+            videoWriter = try BBMetalVideoWriter(url: tempURL, frameSize: BBMetalIntSize(width: 720, height: 1280), fps: 60)
             
             filter.add(consumer: videoWriter!)
             camera.audioConsumer = videoWriter!
@@ -81,8 +75,6 @@ final class CameraSessionManager: NSObject {
         isRecording = false
         videoWriter = nil
     }
-    
-    // --- ФОКУС, ЗУМ, ЭКСПОЗИЦИЯ ---
     
     func setZoom(level: CGFloat) {
         guard let device = videoDevice else { return }
@@ -130,5 +122,5 @@ final class CameraSessionManager: NSObject {
     
     func start() { camera?.start() }
     func stop() { camera?.stop() }
-    func setVideoMode(isVideo: Bool) { /* Режим всегда один */ }
+    func setVideoMode(isVideo: Bool) { }
 }
