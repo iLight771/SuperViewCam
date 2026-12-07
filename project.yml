@@ -15,6 +15,9 @@ targets:
     platform: iOS
     sources: 
       - path: Sources
+        includes:
+          - "*.swift"
+          - "*.metal"
     dependencies:
       - package: GPUImage
         product: GPUImage
