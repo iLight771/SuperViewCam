@@ -15,10 +15,6 @@ jobs:
           sudo xcode-select -s /Applications/Xcode_16.4.app
           xcodebuild -version
 
-      - name: Install Metal Toolchain
-        run: |
-          sudo xcodebuild -downloadComponent MetalToolchain
-
       - name: Generate Xcode project
         run: |
           brew install xcodegen
