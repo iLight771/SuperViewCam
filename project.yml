@@ -7,7 +7,7 @@ options:
 packages:
   GPUImage:
     url: https://github.com/BradLarson/GPUImage3
-    branch: master
+    branch: main
 
 targets:
   SuperViewCam:
