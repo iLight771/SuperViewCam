@@ -23,12 +23,10 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
     private var recordingURL: URL?
     
     private let ciContext = CIContext()
-    
-    private let videoWidth: CGFloat = 1080
-    private let videoHeight: CGFloat = 1920
 
     func configure() {
         session.beginConfiguration()
+        // Камера снимает в 1920x1080 горизонтально
         session.sessionPreset = .hd1920x1080
 
         guard let device = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .back),
@@ -115,15 +113,12 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
               input.isReadyForMoreMediaData,
               let imageBuffer = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
         
+        // Берем сырой горизонтальный кадр (1920x1080)
         var ciImage = CIImage(cvPixelBuffer: imageBuffer)
-        
-        let scaleX = videoWidth / ciImage.extent.width
-        let scaleY = videoHeight / ciImage.extent.height
-        ciImage = ciImage.transformed(by: CGAffineTransform(scaleX: scaleX, y: scaleY))
-        
         let width = ciImage.extent.width
         let height = ciImage.extent.height
         
+        // Применяем эффект
         let filter = CIFilter(name: "CIBumpDistortion")!
         filter.setValue(ciImage, forKey: kCIInputImageKey)
         filter.setValue(CIVector(x: width/2, y: height/2), forKey: kCIInputCenterKey)
@@ -137,6 +132,8 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
         CVPixelBufferPoolCreatePixelBuffer(kCFAllocatorDefault, pool, &pixelBuffer)
         
         guard let buffer = pixelBuffer else { return }
+        
+        // Рендерим в буфер БЕЗ принудительного поворота (оставляем горизонтальным)
         ciContext.render(outputImage, to: buffer)
         
         let time = CMSampleBufferGetPresentationTimeStamp(sampleBuffer)
@@ -195,10 +192,11 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
         do {
             assetWriter = try AVAssetWriter(outputURL: tempURL, fileType: .mp4)
             
+            // ВАЖНО: Пишем в родном разрешении камеры (Горизонтальное 1920x1080)
             let settings: [String: Any] = [
                 AVVideoCodecKey: AVVideoCodecType.h264,
-                AVVideoWidthKey: Int(videoWidth),
-                AVVideoHeightKey: Int(videoHeight)
+                AVVideoWidthKey: 1920,
+                AVVideoHeightKey: 1080
             ]
             
             videoInput = AVAssetWriterInput(mediaType: .video, outputSettings: settings)
@@ -206,8 +204,8 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
             
             let sourceAttributes: [String: Any] = [
                 kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
-                kCVPixelBufferWidthKey as String: Int(videoWidth),
-                kCVPixelBufferHeightKey as String: Int(videoHeight)
+                kCVPixelBufferWidthKey as String: 1920,
+                kCVPixelBufferHeightKey as String: 1080
             ]
             
             pixelBufferAdaptor = AVAssetWriterInputPixelBufferAdaptor(
@@ -219,7 +217,7 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
                 assetWriter!.add(input)
             }
             
-            // ФИКС ПОВОРОТА ВИДЕО
+            // ФИКС: Поворачиваем видео для галереи, чтобы оно было вертикальным
             let transform = CGAffineTransform(rotationAngle: .pi / 2)
             videoInput?.transform = transform
             
