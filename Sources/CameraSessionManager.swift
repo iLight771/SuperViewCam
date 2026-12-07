@@ -45,15 +45,9 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
         
         if session.canAddOutput(movieOutput) { session.addOutput(movieOutput) }
 
-        // ЖЕСТКО ФИКСИРУЕМ ПОВОРОТ ДЛЯ ВИДЕО И ПРЕВЬЮ
         if let connection = output.connection(with: .video) {
             if connection.isVideoOrientationSupported {
-                connection.videoOrientation = .portrait
-            }
-        }
-        if let connection = movieOutput.connection(with: .video) {
-            if connection.isVideoOrientationSupported {
-                connection.videoOrientation = .portrait
+                connection.videoOrientation = .portrait 
             }
         }
         
@@ -78,7 +72,6 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
         session.beginConfiguration()
         
         if isVideo {
-            // Включаем 4K 60fps
             if session.canSetSessionPreset(.hd4K3840x2160) {
                 session.sessionPreset = .hd4K3840x2160
             } else {
@@ -128,31 +121,17 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
         session.commitConfiguration()
     }
 
-    // Поворачиваем соединения при повороте телефона
     @objc private func orientationChanged() {
+        guard let connection = output.connection(with: .video) else { return }
         let deviceOrientation = UIDevice.current.orientation
         
-        if let connection = output.connection(with: .video) {
-            if connection.isVideoOrientationSupported {
-                switch deviceOrientation {
-                case .portrait: connection.videoOrientation = .portrait
-                case .landscapeLeft: connection.videoOrientation = .landscapeRight
-                case .landscapeRight: connection.videoOrientation = .landscapeLeft
-                case .portraitUpsideDown: connection.videoOrientation = .portraitUpsideDown
-                default: break
-                }
-            }
-        }
-        
-        if let connection = movieOutput.connection(with: .video) {
-            if connection.isVideoOrientationSupported {
-                switch deviceOrientation {
-                case .portrait: connection.videoOrientation = .portrait
-                case .landscapeLeft: connection.videoOrientation = .landscapeRight
-                case .landscapeRight: connection.videoOrientation = .landscapeLeft
-                case .portraitUpsideDown: connection.videoOrientation = .portraitUpsideDown
-                default: break
-                }
+        if connection.isVideoOrientationSupported {
+            switch deviceOrientation {
+            case .portrait: connection.videoOrientation = .portrait
+            case .landscapeLeft: connection.videoOrientation = .landscapeRight
+            case .landscapeRight: connection.videoOrientation = .landscapeLeft
+            case .portraitUpsideDown: connection.videoOrientation = .portraitUpsideDown
+            default: break
             }
         }
     }
@@ -225,11 +204,8 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
         movieOutput.stopRecording()
     }
     
-    // Сохранение видео
     func fileOutput(_ output: AVCaptureFileOutput, didFinishRecordingTo outputFileURL: URL, from connections: [AVCaptureConnection], error: Error?) {
         guard error == nil else { return }
-        
-        // Сохраняем оригинальное видео в галерею
         PHPhotoLibrary.shared().performChanges({
             PHAssetChangeRequest.creationRequestForAssetFromVideo(atFileURL: outputFileURL)
         }) { saved, error in
