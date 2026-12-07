@@ -1,6 +1,9 @@
 platform :ios, '16.0'
 use_frameworks!
 
+# Явно указываем CocoaPods правильный файл проекта
+project 'SuperViewCam.xcodeproj'
+
 target 'SuperViewCam' do
   pod 'BBMetalImage'
 end
