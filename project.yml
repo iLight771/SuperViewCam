@@ -16,5 +16,3 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.вашеимя.SuperViewCam
         GENERATE_INFOPLIST_FILE: NO
         SWIFT_VERSION: 5.0
-        MTL_ENABLE_DEBUG_INFO: INCLUDE_SOURCE
-        MTL_FAST_MATH: YES
