@@ -21,7 +21,12 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
 
     func configure() {
         session.beginConfiguration()
-        session.sessionPreset = .hd1920x1080
+        // По умолчанию 4K для фото
+        if session.canSetSessionPreset(.hd4K3840x2160) {
+            session.sessionPreset = .hd4K3840x2160
+        } else {
+            session.sessionPreset = .hd1920x1080
+        }
 
         guard let device = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .back),
               let videoInput = try? AVCaptureDeviceInput(device: device) else { return }
@@ -63,6 +68,7 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
         session.commitConfiguration()
     }
     
+    // --- ПЕРЕКЛЮЧЕНИЕ РЕЖИМОВ (ФОТО 4K / ВИДЕО 720p 60fps) ---
     func setVideoMode(isVideo: Bool) {
         guard self.isVideoMode != isVideo else { return }
         self.isVideoMode = isVideo
@@ -70,11 +76,8 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
         session.beginConfiguration()
         
         if isVideo {
-            if session.canSetSessionPreset(.hd4K3840x2160) {
-                session.sessionPreset = .hd4K3840x2160
-            } else {
-                session.sessionPreset = .high
-            }
+            // Для ВИДЕО: 720p 60fps
+            session.sessionPreset = .hd1280x720
             
             if let device = videoDevice {
                 var bestFormat: AVCaptureDevice.Format? = nil
@@ -82,7 +85,7 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
                 
                 for format in device.formats {
                     let dimensions = CMVideoFormatDescriptionGetDimensions(format.formatDescription)
-                    if dimensions.width >= 1920 {
+                    if dimensions.width == 1280 && dimensions.height == 720 {
                         for range in format.videoSupportedFrameRateRanges {
                             if range.maxFrameRate >= 60.0 && range.maxFrameRate > maxFps {
                                 maxFps = range.maxFrameRate
@@ -96,16 +99,21 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
                     do {
                         try device.lockForConfiguration()
                         device.activeFormat = format
-                        let targetFps = min(60.0, maxFps)
-                        let duration = CMTime(value: 1, timescale: CMTimeScale(targetFps))
+                        let duration = CMTime(value: 1, timescale: 60) // 60 FPS
                         device.activeVideoMinFrameDuration = duration
                         device.activeVideoMaxFrameDuration = duration
                         device.unlockForConfiguration()
-                    } catch { print("Ошибка настройки 60fps: \(error)") }
+                    } catch { print("Ошибка настройки 720p 60fps: \(error)") }
                 }
             }
         } else {
-            session.sessionPreset = .hd1920x1080
+            // Для ФОТО: 4K
+            if session.canSetSessionPreset(.hd4K3840x2160) {
+                session.sessionPreset = .hd4K3840x2160
+            } else {
+                session.sessionPreset = .hd1920x1080
+            }
+            
             if let device = videoDevice {
                 do {
                     try device.lockForConfiguration()
@@ -202,155 +210,12 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
         movieOutput.stopRecording()
     }
     
-    // --- ФОНОВАЯ ОБРАБОТКА ВИДЕО ---
     func fileOutput(_ output: AVCaptureFileOutput, didFinishRecordingTo outputFileURL: URL, from connections: [AVCaptureConnection], error: Error?) {
         guard error == nil else { return }
-        
-        print("Запись завершена. Начинаем фоновую обработку...")
-        
-        let processedURL = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("processed.mp4")
-        try? FileManager.default.removeItem(at: processedURL)
-        
-        // Запускаем в фоне, чтобы не вешать интерфейс
-        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-            self?.applyEffectToVideo(inputURL: outputFileURL, outputURL: processedURL) { success in
-                if success {
-                    PHPhotoLibrary.shared().performChanges({
-                        PHAssetChangeRequest.creationRequestForAssetFromVideo(atFileURL: processedURL)
-                    }) { saved, error in
-                        if saved { print("Видео с эффектом сохранено в галерею!") }
-                        else { print("Ошибка галереи: \(String(describing: error))") }
-                    }
-                } else {
-                    print("Ошибка обработки видео")
-                }
-            }
-        }
-    }
-    
-    private func applyEffectToVideo(inputURL: URL, outputURL: URL, completion: @escaping (Bool) -> Void) {
-        let asset = AVAsset(url: inputURL)
-        
-        guard let reader = try? AVAssetReader(asset: asset),
-              let videoTrack = asset.tracks(withMediaType: .video).first else {
-            completion(false)
-            return
-        }
-        
-        // УМЕНЬШАЕМ РАЗРЕШЕНИЕ ДО 1080p ДЛЯ СТАБИЛЬНОСТИ (чтобы не вылетало)
-        let targetWidth: CGFloat = 1080
-        let targetHeight: CGFloat = 1920
-        
-        let readerSettings: [String: Any] = [
-            kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA
-        ]
-        let readerOutput = AVAssetReaderTrackOutput(track: videoTrack, outputSettings: readerSettings)
-        reader.add(readerOutput)
-        
-        guard let writer = try? AVAssetWriter(outputURL: outputURL, fileType: .mp4) else {
-            completion(false)
-            return
-        }
-        
-        let writerSettings: [String: Any] = [
-            AVVideoCodecKey: AVVideoCodecType.h264,
-            AVVideoWidthKey: targetWidth,
-            AVVideoHeightKey: targetHeight
-        ]
-        let writerInput = AVAssetWriterInput(mediaType: .video, outputSettings: writerSettings)
-        writerInput.expectsMediaDataInRealTime = false
-        
-        // БЕЗОПАСНЫЙ АДАПТЕР ДЛЯ ПАМЯТИ
-        let adaptor = AVAssetWriterInputPixelBufferAdaptor(
-            assetWriterInput: writerInput,
-            sourcePixelBufferAttributes: [
-                kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
-                kCVPixelBufferWidthKey as String: targetWidth,
-                kCVPixelBufferHeightKey as String: targetHeight
-            ]
-        )
-        
-        writer.add(writerInput)
-        
-        // Аудио
-        var audioReaderOutput: AVAssetReaderTrackOutput?
-        var audioWriterInput: AVAssetWriterInput?
-        
-        if let audioTrack = asset.tracks(withMediaType: .audio).first,
-           let aReader = try? AVAssetReaderTrackOutput(track: audioTrack, outputSettings: nil) {
-            audioReaderOutput = aReader
-            reader.add(aReader)
-            
-            let audioSettings: [String: Any] = [
-                AVFormatIDKey: kAudioFormatMPEG4AAC,
-                AVNumberOfChannelsKey: 2,
-                AVSampleRateKey: 44100
-            ]
-            let aInput = AVAssetWriterInput(mediaType: .audio, outputSettings: audioSettings)
-            if writer.canAdd(aInput) {
-                writer.add(aInput)
-                audioWriterInput = aInput
-            }
-        }
-        
-        writer.startWriting()
-        writer.startSession(atSourceTime: .zero)
-        reader.startReading()
-        
-        let videoQueue = DispatchQueue(label: "videoProcessing")
-        writerInput.requestMediaDataWhenReady(on: videoQueue) {
-            while writerInput.isReadyForMoreMediaData {
-                guard let sampleBuffer = readerOutput.copyNextSampleBuffer() else {
-                    writerInput.markAsFinished()
-                    audioWriterInput?.markAsFinished()
-                    writer.finishWriting {
-                        DispatchQueue.main.async {
-                            completion(writer.status == .completed)
-                        }
-                    }
-                    return
-                }
-                
-                if let imageBuffer = CMSampleBufferGetImageBuffer(sampleBuffer) {
-                    var ciImage = CIImage(cvPixelBuffer: imageBuffer)
-                    
-                    // Масштабируем до 1080p
-                    let scale = targetWidth / ciImage.extent.width
-                    ciImage = ciImage.transformed(by: CGAffineTransform(scaleX: scale, y: scale))
-                    
-                    let width = ciImage.extent.width
-                    let height = ciImage.extent.height
-                    
-                    let filter = CIFilter(name: "CIBumpDistortion")!
-                    filter.setValue(ciImage, forKey: kCIInputImageKey)
-                    filter.setValue(CIVector(x: width/2, y: height/2), forKey: kCIInputCenterKey)
-                    filter.setValue(min(width, height) * 0.6, forKey: kCIInputRadiusKey)
-                    filter.setValue(0.4, forKey: kCIInputScaleKey)
-                    
-                    if let outputImage = filter.outputImage,
-                       let pool = adaptor.pixelBufferPool {
-                        
-                        var pixelBuffer: CVPixelBuffer?
-                        CVPixelBufferPoolCreatePixelBuffer(kCFAllocatorDefault, pool, &pixelBuffer)
-                        
-                        if let buffer = pixelBuffer {
-                            self.ciContext.render(outputImage, to: buffer)
-                            let time = CMSampleBufferGetPresentationTimeStamp(sampleBuffer)
-                            adaptor.append(buffer, withPresentationTime: time)
-                        }
-                    }
-                }
-            }
-            
-            if let aInput = audioWriterInput, let aOutput = audioReaderOutput {
-                while aInput.isReadyForMoreMediaData {
-                    if let sample = aOutput.copyNextSampleBuffer() {
-                        aInput.append(sample)
-                    } else {
-                        break
-                    }
-                }
-            }
+        PHPhotoLibrary.shared().performChanges({
+            PHAssetChangeRequest.creationRequestForAssetFromVideo(atFileURL: outputFileURL)
+        }) { saved, error in
+            if saved { print("Видео 720p 60fps сохранено!") }
         }
     }
     
