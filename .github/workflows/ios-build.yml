@@ -10,15 +10,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Select Xcode
-        run: |
-          sudo xcode-select -s /Applications/Xcode_16.4.app
-          xcodebuild -version
-
-      - name: Install Metal Toolchain (Required for Xcode 26)
-        run: |
-          # Скачиваем Metal Toolchain отдельно
-          xcodebuild -downloadComponent MetalToolchain
+      # Шаг Select Xcode убран — используем Xcode по умолчанию
 
       - name: Generate Xcode project
         run: |
