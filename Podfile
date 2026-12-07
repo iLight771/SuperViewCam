@@ -1,9 +1,6 @@
 platform :ios, '16.0'
 use_frameworks!
 
-# Явно указываем, что target находится в проекте SuperViewCam.xcodeproj
-project 'SuperViewCam.xcodeproj'
-
 target 'SuperViewCam' do
   pod 'BBMetalImage'
 end
