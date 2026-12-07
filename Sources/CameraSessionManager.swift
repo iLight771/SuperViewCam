@@ -7,15 +7,25 @@ import Photos
 
 final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, AVCaptureFileOutputRecordingDelegate {
     let session = AVCaptureSession()
+    
     private let output = AVCaptureVideoDataOutput()
+    private let videoRecordingOutput = AVCaptureVideoDataOutput()
+    
     private let movieOutput = AVCaptureMovieFileOutput()
     private let queue = DispatchQueue(label: "camera.queue")
+    private let recordingQueue = DispatchQueue(label: "recording.queue")
     
     var onSampleBuffer: ((CMSampleBuffer) -> Void)?
     var videoDevice: AVCaptureDevice?
     
     var useAIEnhancement = false
     private var isVideoMode = false
+    private var isRecording = false
+    
+    private var assetWriter: AVAssetWriter?
+    private var videoInput: AVAssetWriterInput?
+    private var pixelBufferAdaptor: AVAssetWriterInputPixelBufferAdaptor?
+    private var recordingURL: URL?
     
     private let ciContext = CIContext()
 
@@ -36,19 +46,23 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
             }
         }
 
-        output.videoSettings = [
-            kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA
-        ]
+        // Выход для превью
+        output.videoSettings = [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA]
         output.alwaysDiscardsLateVideoFrames = true
         output.setSampleBufferDelegate(self, queue: queue)
         if session.canAddOutput(output) { session.addOutput(output) }
         
-        if session.canAddOutput(movieOutput) { session.addOutput(movieOutput) }
+        // Выход для записи
+        videoRecordingOutput.videoSettings = [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA]
+        videoRecordingOutput.alwaysDiscardsLateVideoFrames = true
+        videoRecordingOutput.setSampleBufferDelegate(self, queue: recordingQueue)
+        if session.canAddOutput(videoRecordingOutput) { session.addOutput(videoRecordingOutput) }
 
-        if let connection = output.connection(with: .video) {
-            if connection.isVideoOrientationSupported {
-                connection.videoOrientation = .portrait 
-            }
+        if let connection = output.connection(with: .video), connection.isVideoOrientationSupported {
+            connection.videoOrientation = .portrait 
+        }
+        if let connection = videoRecordingOutput.connection(with: .video), connection.isVideoOrientationSupported {
+            connection.videoOrientation = .portrait
         }
         
         do {
@@ -65,72 +79,65 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
         session.commitConfiguration()
     }
     
+    // --- ВКЛЮЧАЕМ 60 FPS ---
     func setVideoMode(isVideo: Bool) {
         guard self.isVideoMode != isVideo else { return }
         self.isVideoMode = isVideo
         
         session.beginConfiguration()
+        session.sessionPreset = .hd1920x1080
         
-        if isVideo {
-            if session.canSetSessionPreset(.hd4K3840x2160) {
-                session.sessionPreset = .hd4K3840x2160
-            } else {
-                session.sessionPreset = .high
-            }
+        if let device = videoDevice {
+            var bestFormat: AVCaptureDevice.Format? = nil
+            var maxFps: Double = 0
             
-            if let device = videoDevice {
-                var bestFormat: AVCaptureDevice.Format? = nil
-                var maxFps: Double = 0
-                
-                for format in device.formats {
-                    let dimensions = CMVideoFormatDescriptionGetDimensions(format.formatDescription)
-                    if dimensions.width >= 1920 {
-                        for range in format.videoSupportedFrameRateRanges {
-                            if range.maxFrameRate >= 60.0 && range.maxFrameRate > maxFps {
-                                maxFps = range.maxFrameRate
-                                bestFormat = format
-                            }
+            for format in device.formats {
+                let dimensions = CMVideoFormatDescriptionGetDimensions(format.formatDescription)
+                if dimensions.width >= 1920 && dimensions.height >= 1080 {
+                    for range in format.videoSupportedFrameRateRanges {
+                        // Ищем формат, который поддерживает 60 FPS
+                        if range.maxFrameRate >= 60.0 && range.maxFrameRate > maxFps {
+                            maxFps = range.maxFrameRate
+                            bestFormat = format
                         }
                     }
                 }
-                
-                if let format = bestFormat {
-                    do {
-                        try device.lockForConfiguration()
-                        device.activeFormat = format
-                        let targetFps = min(60.0, maxFps)
-                        let duration = CMTime(value: 1, timescale: CMTimeScale(targetFps))
-                        device.activeVideoMinFrameDuration = duration
-                        device.activeVideoMaxFrameDuration = duration
-                        device.unlockForConfiguration()
-                    } catch { print("Ошибка настройки 60fps: \(error)") }
-                }
             }
-        } else {
-            session.sessionPreset = .hd1920x1080
-            if let device = videoDevice {
+            
+            if let format = bestFormat {
+                do {
+                    try device.lockForConfiguration()
+                    device.activeFormat = format
+                    // Принудительно ставим 60 FPS
+                    let duration = CMTime(value: 1, timescale: 60)
+                    device.activeVideoMinFrameDuration = duration
+                    device.activeVideoMaxFrameDuration = duration
+                    device.unlockForConfiguration()
+                } catch { print("Ошибка настройки 60fps: \(error)") }
+            } else {
+                // Если 60 FPS нет, ставим 30
                 do {
                     try device.lockForConfiguration()
                     device.activeVideoMinFrameDuration = CMTime(value: 1, timescale: 30)
                     device.activeVideoMaxFrameDuration = CMTime(value: 1, timescale: 30)
                     device.unlockForConfiguration()
-                } catch { print("Ошибка сброса FPS: \(error)") }
+                } catch { print("Ошибка настройки 30fps: \(error)") }
             }
         }
-        
         session.commitConfiguration()
     }
 
     @objc private func orientationChanged() {
-        guard let connection = output.connection(with: .video) else { return }
         let deviceOrientation = UIDevice.current.orientation
         
-        if connection.isVideoOrientationSupported {
+        for connection in [output.connection(with: .video), videoRecordingOutput.connection(with: .video)] {
+            guard let conn = connection, conn.isVideoOrientationSupported else { continue }
+            
             switch deviceOrientation {
-            case .portrait: connection.videoOrientation = .portrait
-            case .landscapeLeft: connection.videoOrientation = .landscapeRight
-            case .landscapeRight: connection.videoOrientation = .landscapeLeft
-            case .portraitUpsideDown: connection.videoOrientation = .portraitUpsideDown
+            case .portrait: conn.videoOrientation = .portrait
+            case .landscapeLeft: conn.videoOrientation = .landscapeRight
+            case .landscapeRight: conn.videoOrientation = .landscapeLeft
+            case .portraitUpsideDown: conn.videoOrientation = .portraitUpsideDown
             default: break
             }
         }
@@ -147,7 +154,41 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
     }
 
     func captureOutput(_ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer, from connection: AVCaptureConnection) {
-        onSampleBuffer?(sampleBuffer)
+        if output == self.output {
+            onSampleBuffer?(sampleBuffer)
+        }
+        
+        if output == self.videoRecordingOutput && isRecording {
+            guard let writer = assetWriter,
+                  let adaptor = pixelBufferAdaptor,
+                  let input = videoInput,
+                  writer.status == .writing,
+                  input.isReadyForMoreMediaData,
+                  let imageBuffer = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
+            
+            var ciImage = CIImage(cvPixelBuffer: imageBuffer)
+            let width = ciImage.extent.width
+            let height = ciImage.extent.height
+            
+            // Эффект линзы
+            let filter = CIFilter(name: "CIBumpDistortion")!
+            filter.setValue(ciImage, forKey: kCIInputImageKey)
+            filter.setValue(CIVector(x: width/2, y: height/2), forKey: kCIInputCenterKey)
+            filter.setValue(min(width, height) * 0.6, forKey: kCIInputRadiusKey)
+            filter.setValue(0.4, forKey: kCIInputScaleKey)
+            
+            guard let outputImage = filter.outputImage,
+                  let pool = adaptor.pixelBufferPool else { return }
+            
+            var pixelBuffer: CVPixelBuffer?
+            CVPixelBufferPoolCreatePixelBuffer(kCFAllocatorDefault, pool, &pixelBuffer)
+            
+            guard let buffer = pixelBuffer else { return }
+            ciContext.render(outputImage, to: buffer)
+            
+            let time = CMSampleBufferGetPresentationTimeStamp(sampleBuffer)
+            adaptor.append(buffer, withPresentationTime: time)
+        }
     }
 
     func setZoom(level: CGFloat) {
@@ -194,24 +235,69 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
         } catch { print("Ошибка фокуса: \(error)") }
     }
 
+    // --- ЗАПИСЬ ВИДЕО 60 FPS ---
     func startRecording() {
         let tempURL = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("output.mp4")
         try? FileManager.default.removeItem(at: tempURL)
-        movieOutput.startRecording(to: tempURL, recordingDelegate: self)
+        recordingURL = tempURL
+        
+        do {
+            assetWriter = try AVAssetWriter(outputURL: tempURL, fileType: .mp4)
+            
+            // Настройки для 1080p 60fps
+            let settings: [String: Any] = [
+                AVVideoCodecKey: AVVideoCodecType.h264,
+                AVVideoWidthKey: 1080,
+                AVVideoHeightKey: 1920,
+                AVVideoExpectedSourceFrameRateKey: 60, // Указываем 60 FPS
+                AVVideoMaxKeyFrameIntervalKey: 60
+            ]
+            
+            videoInput = AVAssetWriterInput(mediaType: .video, outputSettings: settings)
+            videoInput?.expectsMediaDataInRealTime = true
+            
+            let sourceAttributes: [String: Any] = [
+                kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
+                kCVPixelBufferWidthKey as String: 1080,
+                kCVPixelBufferHeightKey as String: 1920
+            ]
+            
+            pixelBufferAdaptor = AVAssetWriterInputPixelBufferAdaptor(
+                assetWriterInput: videoInput!,
+                sourcePixelBufferAttributes: sourceAttributes
+            )
+            
+            if let input = videoInput, assetWriter!.canAdd(input) {
+                assetWriter!.add(input)
+            }
+            
+            let transform = CGAffineTransform(rotationAngle: .pi / 2)
+            videoInput?.transform = transform
+            
+            assetWriter?.startWriting()
+            assetWriter?.startSession(atSourceTime: CMTime(seconds: CACurrentMediaTime(), preferredTimescale: 600))
+            
+            isRecording = true
+        } catch {
+            print("Ошибка записи: \(error)")
+        }
     }
 
     func stopRecording() {
-        movieOutput.stopRecording()
-    }
-    
-    func fileOutput(_ output: AVCaptureFileOutput, didFinishRecordingTo outputFileURL: URL, from connections: [AVCaptureConnection], error: Error?) {
-        guard error == nil else { return }
-        PHPhotoLibrary.shared().performChanges({
-            PHAssetChangeRequest.creationRequestForAssetFromVideo(atFileURL: outputFileURL)
-        }) { saved, error in
-            if saved { print("Видео сохранено!") }
+        isRecording = false
+        videoInput?.markAsFinished()
+        
+        assetWriter?.finishWriting { [weak self] in
+            guard let self = self, let url = self.recordingURL else { return }
+            PHPhotoLibrary.shared().performChanges({
+                PHAssetChangeRequest.creationRequestForAssetFromVideo(atFileURL: url)
+            }) { saved, error in
+                if saved { print("Видео с эффектом сохранено!") }
+            }
         }
     }
+    
+    func fileOutput(_ output: AVCaptureFileOutput, didFinishRecordingTo outputFileURL: URL, from connections: [AVCaptureConnection], error: Error?) {}
     
     deinit {
         UIDevice.current.endGeneratingDeviceOrientationNotifications()
