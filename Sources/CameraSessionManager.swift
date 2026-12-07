@@ -24,7 +24,6 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
     
     private let ciContext = CIContext()
     
-    // Размер для записи (1080p)
     private let videoWidth: CGFloat = 1080
     private let videoHeight: CGFloat = 1920
 
@@ -75,7 +74,6 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
     func setVideoMode(isVideo: Bool) {
         guard self.isVideoMode != isVideo else { return }
         self.isVideoMode = isVideo
-        // Принудительно 1080p для стабильности
         session.beginConfiguration()
         session.sessionPreset = .hd1920x1080
         session.commitConfiguration()
@@ -220,6 +218,10 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
             if let input = videoInput, assetWriter!.canAdd(input) {
                 assetWriter!.add(input)
             }
+            
+            // ФИКС ПОВОРОТА ВИДЕО
+            let transform = CGAffineTransform(rotationAngle: .pi / 2)
+            videoInput?.transform = transform
             
             assetWriter?.startWriting()
             assetWriter?.startSession(atSourceTime: CMTime(seconds: CACurrentMediaTime(), preferredTimescale: 600))
