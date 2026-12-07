@@ -4,23 +4,12 @@ options:
   deploymentTarget:
     iOS: "16.0"
 
-packages:
-  GPUImage:
-    url: https://github.com/BradLarson/GPUImage3
-    branch: main
-
 targets:
   SuperViewCam:
     type: application
     platform: iOS
     sources: 
       - path: Sources
-        includes:
-          - "*.swift"
-          - "*.metal"
-    dependencies:
-      - package: GPUImage
-        product: GPUImage
     settings:
       base:
         INFOPLIST_FILE: Sources/Info.plist
