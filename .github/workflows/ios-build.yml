@@ -10,7 +10,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      # Шаг Select Xcode убран — используем Xcode по умолчанию
+      # Шаг Select Xcode полностью убран
 
       - name: Generate Xcode project
         run: |
