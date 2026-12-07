@@ -7,7 +7,7 @@ options:
 packages:
   GPUImage:
     url: https://github.com/BradLarson/GPUImage3
-    from: 0.1.0
+    branch: master
 
 targets:
   SuperViewCam:
@@ -17,6 +17,7 @@ targets:
       - path: Sources
     dependencies:
       - package: GPUImage
+        product: GPUImage
     settings:
       base:
         INFOPLIST_FILE: Sources/Info.plist
