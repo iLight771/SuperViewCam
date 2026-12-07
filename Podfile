@@ -1,8 +1,7 @@
 platform :ios, '16.0'
 use_frameworks!
 
-# Явно указываем CocoaPods, где искать проект (в текущей папке)
-project './SuperViewCam.xcodeproj'
+project 'SuperViewCam.xcodeproj'
 
 target 'SuperViewCam' do
   pod 'BBMetalImage'
