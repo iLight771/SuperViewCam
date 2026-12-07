@@ -10,7 +10,14 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      # Шаг Select Xcode полностью убран
+      - name: Select Xcode 16.4
+        run: |
+          sudo xcode-select -s /Applications/Xcode_16.4.app
+
+      - name: Activate Xcode (fixes Metal compiler)
+        run: |
+          # Этот шаг активирует встроенные инструменты Xcode, включая компилятор Metal
+          sudo xcodebuild -runFirstLaunch
 
       - name: Generate Xcode project
         run: |
