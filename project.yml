@@ -1,14 +1,22 @@
 name: SuperViewCam
 options:
-  bundleIdPrefix: com.ilight
+  bundleIdPrefix: com.вашеимя
   deploymentTarget:
     iOS: "16.0"
+
+packages:
+  GPUImage:
+    url: https://github.com/BradLarson/GPUImage3
+    from: 0.1.0
+
 targets:
   SuperViewCam:
     type: application
     platform: iOS
     sources: 
       - path: Sources
+    dependencies:
+      - package: GPUImage
     settings:
       base:
         INFOPLIST_FILE: Sources/Info.plist
