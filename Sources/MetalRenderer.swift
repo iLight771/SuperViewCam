@@ -39,18 +39,11 @@ final class MetalRenderer: NSObject, MTKViewDelegate {
     func update(with sampleBuffer: CMSampleBuffer) {
         guard let pixelBuffer = CMSampleBufferGetImageBuffer(sampleBuffer),
               let cache = textureCache else { return }
-        
         currentPixelBuffer = pixelBuffer
-
         let width = CVPixelBufferGetWidth(pixelBuffer)
         let height = CVPixelBufferGetHeight(pixelBuffer)
         var cvTexture: CVMetalTexture?
-        
-        CVMetalTextureCacheCreateTextureFromImage(
-            kCFAllocatorDefault, cache, pixelBuffer, nil,
-            .bgra8Unorm, width, height, 0, &cvTexture
-        )
-        
+        CVMetalTextureCacheCreateTextureFromImage(kCFAllocatorDefault, cache, pixelBuffer, nil, .bgra8Unorm, width, height, 0, &cvTexture)
         if let cvTex = cvTexture { inputTexture = CVMetalTextureGetTexture(cvTex) }
     }
 
@@ -60,13 +53,10 @@ final class MetalRenderer: NSObject, MTKViewDelegate {
               let input = inputTexture,
               let buffer = commandQueue.makeCommandBuffer(),
               let encoder = buffer.makeRenderCommandEncoder(descriptor: view.currentRenderPassDescriptor!) else { return }
-
         encoder.setRenderPipelineState(pipeline)
         encoder.setFragmentTexture(input, index: 0)
-        
         var aspect = Float(view.drawableSize.width / view.drawableSize.height)
         encoder.setFragmentBytes(&aspect, length: MemoryLayout<Float>.size, index: 0)
-        
         encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
         encoder.endEncoding()
         buffer.present(drawable)
@@ -74,8 +64,7 @@ final class MetalRenderer: NSObject, MTKViewDelegate {
     }
 
     func mtkView(_ view: MTKView, drawableSizeWillChange size: CGSize) {}
-    
-    // --- МЕТОД ДЛЯ СНИМКА ЭКРАНА ---
+
     func captureCurrentFrame() -> UIImage? {
         guard let view = metalView else { return nil }
         let renderer = UIGraphicsImageRenderer(size: view.bounds.size)
