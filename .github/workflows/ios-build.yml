@@ -15,14 +15,22 @@ jobs:
           sudo xcode-select -s /Applications/Xcode_16.4.app
           xcodebuild -version
 
+      - name: Install CocoaPods
+        run: |
+          sudo gem install cocoapods
+
       - name: Generate Xcode project
         run: |
           brew install xcodegen
           xcodegen generate
 
+      - name: Install Pods
+        run: |
+          pod install --repo-update
+
       - name: Build Archive (No Sign)
         run: |
-          xcodebuild -project SuperViewCam.xcodeproj \
+          xcodebuild -workspace SuperViewCam.xcworkspace \
             -scheme SuperViewCam \
             -configuration Release \
             -sdk iphoneos \
