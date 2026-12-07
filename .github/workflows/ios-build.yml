@@ -15,6 +15,10 @@ jobs:
           sudo xcode-select -s /Applications/Xcode_16.4.app
           xcodebuild -version
 
+      - name: Install Metal Toolchain
+        run: |
+          sudo xcodebuild -downloadComponent MetalToolchain
+
       - name: Generate Xcode project
         run: |
           brew install xcodegen
@@ -35,11 +39,8 @@ jobs:
       - name: Package to IPA
         run: |
           cd build
-          # Создаем папку Payload (обязательное условие для .ipa)
           mkdir Payload
-          # Копируем приложение внутрь
           cp -r SuperViewCam.xcarchive/Products/Applications/SuperViewCam.app Payload/
-          # Пакуем в zip и переименовываем в ipa
           zip -r SuperViewCam.ipa Payload
           
       - name: Upload IPA
