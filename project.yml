@@ -1,18 +1,49 @@
-name: SuperViewCam
-options:
-  bundleIdPrefix: com.вашеимя
-  deploymentTarget:
-    iOS: "16.0"
+name: Build iOS IPA
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
 
-targets:
-  SuperViewCam:
-    type: application
-    platform: iOS
-    sources: 
-      - path: Sources
-    settings:
-      base:
-        INFOPLIST_FILE: Sources/Info.plist
-        PRODUCT_BUNDLE_IDENTIFIER: com.вашеимя.SuperViewCam
-        GENERATE_INFOPLIST_FILE: NO
-        SWIFT_VERSION: 5.0
+jobs:
+  build:
+    runs-on: macos-15-intel
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Select Xcode
+        run: sudo xcode-select -s /Applications/Xcode_16.4.app
+
+      - name: Generate Xcode project
+        run: |
+          brew install xcodegen
+          xcodegen generate
+
+      - name: Install Pods
+        run: |
+          sudo gem install cocoapods
+          pod install --repo-update
+
+      - name: Build Archive (No Sign)
+        run: |
+          xcodebuild -workspace SuperViewCam.xcworkspace \
+            -scheme SuperViewCam \
+            -configuration Release \
+            -sdk iphoneos \
+            -archivePath $PWD/build/SuperViewCam.xcarchive \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_ALLOWED=NO \
+            clean archive
+
+      - name: Package to IPA
+        run: |
+          cd build
+          mkdir Payload
+          cp -r SuperViewCam.xcarchive/Products/Applications/SuperViewCam.app Payload/
+          zip -r SuperViewCam.ipa Payload
+          
+      - name: Upload IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: SuperViewCam-IPA
+          path: build/SuperViewCam.ipa
