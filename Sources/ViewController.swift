@@ -11,11 +11,6 @@ class ViewController: UIViewController {
     private var modeControl: UISegmentedControl!
     private var innerCircle: UIView!
     
-    private var zoomSlider: UISlider!
-    private var zoomLabel: UILabel!
-    private var aiSwitch: UISwitch!
-    private var aiLabel: UILabel!
-    
     private var focusSquare: UIView!
     private var exposureSlider: UISlider!
     
@@ -50,12 +45,14 @@ class ViewController: UIViewController {
     }
     
     private func setupUI() {
+        // Переключатель ФОТО/ВИДЕО
         modeControl = UISegmentedControl(items: ["ФОТО", "ВИДЕО"])
         modeControl.selectedSegmentIndex = 0
         modeControl.translatesAutoresizingMaskIntoConstraints = false
         modeControl.addTarget(self, action: #selector(modeChanged), for: .valueChanged)
         view.addSubview(modeControl)
         
+        // Кнопка записи
         recordButton = UIButton(type: .custom)
         recordButton.translatesAutoresizingMaskIntoConstraints = false
         recordButton.layer.cornerRadius = 35
@@ -80,46 +77,20 @@ class ViewController: UIViewController {
         recordButton.addTarget(self, action: #selector(recordButtonTapped), for: .touchUpInside)
         view.addSubview(recordButton)
         
-        zoomSlider = UISlider()
-        zoomSlider.minimumValue = 1.0
-        zoomSlider.maximumValue = 15.0
-        zoomSlider.value = 1.0
-        zoomSlider.translatesAutoresizingMaskIntoConstraints = false
-        zoomSlider.addTarget(self, action: #selector(zoomChanged), for: .valueChanged)
-        view.addSubview(zoomSlider)
-        
-        zoomLabel = UILabel()
-        zoomLabel.text = "1.0x"
-        zoomLabel.textColor = .white
-        zoomLabel.textAlignment = .center
-        zoomLabel.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(zoomLabel)
-        
-        aiSwitch = UISwitch()
-        aiSwitch.isOn = false
-        aiSwitch.translatesAutoresizingMaskIntoConstraints = false
-        aiSwitch.addTarget(self, action: #selector(aiToggled), for: .valueChanged)
-        view.addSubview(aiSwitch)
-        
-        aiLabel = UILabel()
-        aiLabel.text = "ИИ Улучшение"
-        aiLabel.textColor = .white
-        aiLabel.font = UIFont.systemFont(ofSize: 14, weight: .bold)
-        aiLabel.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(aiLabel)
-        
+        // Желтый квадрат фокуса
         focusSquare = UIView()
         focusSquare.layer.borderColor = UIColor.yellow.cgColor
         focusSquare.layer.borderWidth = 2
         focusSquare.isHidden = true
         view.addSubview(focusSquare)
         
+        // Ползунок яркости (появляется только при тапе)
         exposureSlider = UISlider()
         exposureSlider.minimumValue = -2.0
         exposureSlider.maximumValue = 2.0
         exposureSlider.value = 0.0
         exposureSlider.isHidden = true
-        exposureSlider.transform = CGAffineTransform(rotationAngle: -CGFloat.pi / 2)
+        exposureSlider.transform = CGAffineTransform(rotationAngle: -CGFloat.pi / 2) // Делаем вертикальным
         exposureSlider.addTarget(self, action: #selector(exposureChanged), for: .valueChanged)
         view.addSubview(exposureSlider)
         
@@ -130,36 +101,13 @@ class ViewController: UIViewController {
             recordButton.centerXAnchor.constraint(equalTo: view.centerXAnchor),
             recordButton.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -30),
             recordButton.widthAnchor.constraint(equalToConstant: 70),
-            recordButton.heightAnchor.constraint(equalToConstant: 70),
-            
-            zoomLabel.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 20),
-            zoomLabel.centerXAnchor.constraint(equalTo: view.centerXAnchor),
-            
-            zoomSlider.topAnchor.constraint(equalTo: zoomLabel.bottomAnchor, constant: 10),
-            zoomSlider.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 40),
-            zoomSlider.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -40),
-            
-            aiSwitch.topAnchor.constraint(equalTo: zoomSlider.bottomAnchor, constant: 20),
-            aiSwitch.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -20),
-            
-            aiLabel.centerYAnchor.constraint(equalTo: aiSwitch.centerYAnchor),
-            aiLabel.trailingAnchor.constraint(equalTo: aiSwitch.leadingAnchor, constant: -10)
+            recordButton.heightAnchor.constraint(equalToConstant: 70)
         ])
     }
 
     @objc private func modeChanged() {
         isVideoMode = modeControl.selectedSegmentIndex == 1
         camera.setVideoMode(isVideo: isVideoMode)
-    }
-    
-    @objc private func zoomChanged() {
-        let zoom = CGFloat(zoomSlider.value)
-        camera.setZoom(level: zoom)
-        zoomLabel.text = String(format: "%.1fx", zoom)
-    }
-    
-    @objc private func aiToggled() {
-        camera.useAIEnhancement = aiSwitch.isOn
     }
     
     @objc private func exposureChanged() {
@@ -176,24 +124,33 @@ class ViewController: UIViewController {
         camera.stop()
     }
 
+    // --- ОБРАБОТКА ТАПА (ФОКУС + ЯРКОСТЬ) ---
     @objc private func handleTap(_ gesture: UITapGestureRecognizer) {
         let point = gesture.location(in: metalView)
+        
+        // Запрещаем фокусировку в нижней панели (где кнопки), чтобы не мешало
+        if point.y > view.bounds.height - 120 { return }
+        
         let focusPoint = CGPoint(x: point.x / metalView.bounds.width, y: point.y / metalView.bounds.height)
         camera.focus(at: focusPoint)
         
+        // Показываем квадрат
         focusSquare.frame = CGRect(x: point.x - 40, y: point.y - 40, width: 80, height: 80)
         focusSquare.isHidden = false
         
+        // Показываем ползунок яркости справа от квадрата
         exposureSlider.isHidden = false
         exposureSlider.value = 0.0
         exposureSlider.frame = CGRect(x: point.x + 50, y: point.y - 50, width: 30, height: 100)
         exposureSlider.center = CGPoint(x: point.x + 60, y: point.y)
         
+        // Таймер на скрытие через 3 секунды
         hideFocusTimer?.invalidate()
         hideFocusTimer = Timer.scheduledTimer(withTimeInterval: 3.0, repeats: false) { [weak self] _ in
             self?.hideFocusUI()
         }
         
+        // Анимация квадрата
         focusSquare.transform = CGAffineTransform(scaleX: 1.2, y: 1.2)
         UIView.animate(withDuration: 0.3) {
             self.focusSquare.transform = .identity
