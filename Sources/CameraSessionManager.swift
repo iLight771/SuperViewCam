@@ -5,23 +5,27 @@ import UIKit
 import CoreImage
 import Photos
 
-final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, AVCaptureFileOutputRecordingDelegate {
+final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
     let session = AVCaptureSession()
     private let output = AVCaptureVideoDataOutput()
-    private let movieOutput = AVCaptureMovieFileOutput()
     private let queue = DispatchQueue(label: "camera.queue")
     
     var onSampleBuffer: ((CMSampleBuffer) -> Void)?
     var videoDevice: AVCaptureDevice?
     
-    var useAIEnhancement = false
+    private var isRecording = false
     private var isVideoMode = false
+    
+    private var assetWriter: AVAssetWriter?
+    private var videoInput: AVAssetWriterInput?
+    private var pixelBufferAdaptor: AVAssetWriterInputPixelBufferAdaptor?
+    private var recordingURL: URL?
     
     private let ciContext = CIContext()
 
     func configure() {
         session.beginConfiguration()
-        // По умолчанию 4K для фото
+        // Для фото ставим 4K
         if session.canSetSessionPreset(.hd4K3840x2160) {
             session.sessionPreset = .hd4K3840x2160
         } else {
@@ -45,8 +49,6 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
         output.alwaysDiscardsLateVideoFrames = true
         output.setSampleBufferDelegate(self, queue: queue)
         if session.canAddOutput(output) { session.addOutput(output) }
-        
-        if session.canAddOutput(movieOutput) { session.addOutput(movieOutput) }
 
         if let connection = output.connection(with: .video) {
             if connection.isVideoOrientationSupported {
@@ -68,7 +70,6 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
         session.commitConfiguration()
     }
     
-    // --- ПЕРЕКЛЮЧЕНИЕ РЕЖИМОВ (ФОТО 4K / ВИДЕО 720p 60fps) ---
     func setVideoMode(isVideo: Bool) {
         guard self.isVideoMode != isVideo else { return }
         self.isVideoMode = isVideo
@@ -76,7 +77,7 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
         session.beginConfiguration()
         
         if isVideo {
-            // Для ВИДЕО: 720p 60fps
+            // Для видео ставим 720p 60fps
             session.sessionPreset = .hd1280x720
             
             if let device = videoDevice {
@@ -99,7 +100,7 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
                     do {
                         try device.lockForConfiguration()
                         device.activeFormat = format
-                        let duration = CMTime(value: 1, timescale: 60) // 60 FPS
+                        let duration = CMTime(value: 1, timescale: 60)
                         device.activeVideoMinFrameDuration = duration
                         device.activeVideoMaxFrameDuration = duration
                         device.unlockForConfiguration()
@@ -107,7 +108,7 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
                 }
             }
         } else {
-            // Для ФОТО: 4K
+            // Для фото 4K
             if session.canSetSessionPreset(.hd4K3840x2160) {
                 session.sessionPreset = .hd4K3840x2160
             } else {
@@ -154,6 +155,37 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
 
     func captureOutput(_ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer, from connection: AVCaptureConnection) {
         onSampleBuffer?(sampleBuffer)
+        
+        guard isRecording,
+              let writer = assetWriter,
+              let adaptor = pixelBufferAdaptor,
+              let input = videoInput,
+              writer.status == .writing,
+              input.isReadyForMoreMediaData,
+              let imageBuffer = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
+        
+        // Обработка эффекта
+        let ciImage = CIImage(cvPixelBuffer: imageBuffer)
+        let width = ciImage.extent.width
+        let height = ciImage.extent.height
+        
+        let filter = CIFilter(name: "CIBumpDistortion")!
+        filter.setValue(ciImage, forKey: kCIInputImageKey)
+        filter.setValue(CIVector(x: width/2, y: height/2), forKey: kCIInputCenterKey)
+        filter.setValue(min(width, height) * 0.6, forKey: kCIInputRadiusKey)
+        filter.setValue(0.4, forKey: kCIInputScaleKey)
+        
+        guard let outputImage = filter.outputImage,
+              let pool = adaptor.pixelBufferPool else { return }
+        
+        var pixelBuffer: CVPixelBuffer?
+        CVPixelBufferPoolCreatePixelBuffer(kCFAllocatorDefault, pool, &pixelBuffer)
+        
+        guard let buffer = pixelBuffer else { return }
+        ciContext.render(outputImage, to: buffer)
+        
+        let time = CMSampleBufferGetPresentationTimeStamp(sampleBuffer)
+        adaptor.append(buffer, withPresentationTime: time)
     }
 
     func setZoom(level: CGFloat) {
@@ -203,19 +235,60 @@ final class CameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
     func startRecording() {
         let tempURL = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("output.mp4")
         try? FileManager.default.removeItem(at: tempURL)
-        movieOutput.startRecording(to: tempURL, recordingDelegate: self)
+        recordingURL = tempURL
+        
+        do {
+            assetWriter = try AVAssetWriter(outputURL: tempURL, fileType: .mp4)
+            
+            // 720p для записи
+            let settings: [String: Any] = [
+                AVVideoCodecKey: AVVideoCodecType.h264,
+                AVVideoWidthKey: 720,
+                AVVideoHeightKey: 1280,
+                AVVideoExpectedSourceFrameRateKey: 60
+            ]
+            
+            videoInput = AVAssetWriterInput(mediaType: .video, outputSettings: settings)
+            videoInput?.expectsMediaDataInRealTime = true
+            
+            let sourceAttributes: [String: Any] = [
+                kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
+                kCVPixelBufferWidthKey as String: 720,
+                kCVPixelBufferHeightKey as String: 1280
+            ]
+            
+            pixelBufferAdaptor = AVAssetWriterInputPixelBufferAdaptor(
+                assetWriterInput: videoInput!,
+                sourcePixelBufferAttributes: sourceAttributes
+            )
+            
+            if let input = videoInput, assetWriter!.canAdd(input) {
+                assetWriter!.add(input)
+            }
+            
+            let transform = CGAffineTransform(rotationAngle: .pi / 2)
+            videoInput?.transform = transform
+            
+            assetWriter?.startWriting()
+            assetWriter?.startSession(atSourceTime: CMTime(seconds: CACurrentMediaTime(), preferredTimescale: 600))
+            
+            isRecording = true
+        } catch {
+            print("Ошибка записи: \(error)")
+        }
     }
 
     func stopRecording() {
-        movieOutput.stopRecording()
-    }
-    
-    func fileOutput(_ output: AVCaptureFileOutput, didFinishRecordingTo outputFileURL: URL, from connections: [AVCaptureConnection], error: Error?) {
-        guard error == nil else { return }
-        PHPhotoLibrary.shared().performChanges({
-            PHAssetChangeRequest.creationRequestForAssetFromVideo(atFileURL: outputFileURL)
-        }) { saved, error in
-            if saved { print("Видео 720p 60fps сохранено!") }
+        isRecording = false
+        videoInput?.markAsFinished()
+        
+        assetWriter?.finishWriting { [weak self] in
+            guard let self = self, let url = self.recordingURL else { return }
+            PHPhotoLibrary.shared().performChanges({
+                PHAssetChangeRequest.creationRequestForAssetFromVideo(atFileURL: url)
+            }) { saved, error in
+                if saved { print("Видео 720p с эффектом сохранено!") }
+            }
         }
     }
     
