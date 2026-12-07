@@ -4,20 +4,12 @@ options:
   deploymentTarget:
     iOS: "16.0"
 
-packages:
-  BBMetalImage:
-    url: https://github.com/Silence-GitHub/BBMetalImage
-    from: 1.0.0
-
 targets:
   SuperViewCam:
     type: application
     platform: iOS
     sources: 
       - path: Sources
-    dependencies:
-      - package: BBMetalImage
-        product: BBMetalImage
     settings:
       base:
         INFOPLIST_FILE: Sources/Info.plist
